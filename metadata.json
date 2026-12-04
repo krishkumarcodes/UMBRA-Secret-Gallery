@@ -1,6 +1,0 @@
-{
-  "name": "UMBRA",
-  "description": "Private 100% offline media vault and gallery with Obsidian & Porcelain Liquid Glass design, scrambled PIN dial lock, AES-256-GCM encryption, albums, photo editor, and Media3 video player.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

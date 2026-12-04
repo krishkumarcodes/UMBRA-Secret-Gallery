@@ -1,0 +1,17 @@
+UMBRA is a 100% offline, open-source private media vault and gallery for Android built with Kotlin and Jetpack Compose.
+
+Privacy and Offline Lock-down:
+- Zero network permissions (INTERNET and ACCESS_NETWORK_STATE explicitly removed).
+- Private app-scoped storage (filesDir/vault/) excluded from media scanners and backups.
+- Optional chunked AES-256-GCM encryption backed by Android Keystore.
+- Scrambled 0-9 PIN dial keypad with PBKDF2 hashing and exponential lockout.
+- Launcher Disguise Mode (Calculator or Notes aliases) and toggleable FLAG_SECURE screenshot guard.
+- Encrypted .umbra backup export and restore.
+
+Gallery, Albums and Media Tools:
+- Bento Home dashboard with storage breakdown and smart collection shortcuts.
+- Smooth Paging 3 Timeline, Grid, Masonry, and Card layouts with four-tier WebP thumbnail caching.
+- Albums Coverflow carousel, PIN-locked albums, and Collage Canvas.
+- Debounced Search, duplicate/blur Clean-up scanner, and 30-day Trash with daily offline auto-purge.
+- Media3 ExoPlayer with encrypted O(1) seek streaming, subtitles, audio track selection, and Picture-in-Picture.
+- Built-in off-thread Photo Editor, Slideshow mode, and full EXIF/video metadata sheet with one-tap GPS removal.
