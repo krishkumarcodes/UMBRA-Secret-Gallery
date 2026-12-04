@@ -11,7 +11,7 @@
 *An uncompromisingly private, zero-network photo & video vault for Android—crafted with Kotlin, Jetpack Compose, Obsidian & Porcelain Material 3 aesthetics, and hardware-backed encryption.*
 
 <p>
-  <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/latest"><img src="https://img.shields.io/github/v/release/krishkumarcodes/UMBRA-Secret-Gallery?style=for-the-badge&label=Release&color=F4F4F6&labelColor=111114" alt="Latest Release" /></a>
+  <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/latest"><img src="https://img.shields.io/badge/Latest%20%26%20Most%20Stable-v0.4.0%20(build5)-34C759?style=for-the-badge&labelColor=111114" alt="Latest & Most Stable Release v0.4.0" /></a>
   <a href="#f-droid--open-source-compliance"><img src="https://img.shields.io/badge/F--Droid-Ready-1976D2?style=for-the-badge&logo=f-droid&logoColor=white&labelColor=111114" alt="F-Droid Ready" /></a>
   <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Android 8.0+" /></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white&labelColor=111114" alt="Kotlin 2.4" /></a>
@@ -165,17 +165,35 @@ flowchart LR
 
 ## Releases & APK Archive
 
-All versioned APK builds are archived in [`APK/`](APK/) and published on [GitHub Releases](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases):
+> [!TIP]
+> **Recommended Download — [`UMBRA v0.4.0 (build5)`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.4.0)** is the **latest and most stable** release. It delivers true edge-to-edge full-screen rendering, the root `OverlayHost` (eliminating bottom-sheet cropping), the redesigned viewer & 30-day Trash, Room v2 indexes, Baseline Profile optimizations, and full R8 minification.
 
-| Version | Build | Highlights | APK Artifact |
-| :--- | :--- | :--- | :--- |
-| **v0.4.0** | `build5` | **Latest** — True edge-to-edge full-screen, root `OverlayHost` (zero bottom cropping), redesigned viewer dock, complete EXIF/details sheet with GPS removal, Trash redesign + daily auto-purge, uniform 48dp menus, matching adaptive icon, Sora numerals, Room indexes, Baseline Profile & R8 optimization | [`UMBRA-v0.4.0-build5.apk`](APK/UMBRA-v0.4.0-build5.apk) |
-| **v0.3.0** | `build4` | 100% offline permission lock-down, scrambled PIN dial keypad, biometric removal, four-tier WebP thumbnail cache + Paging 3, bundled Phosphor icon set & redesigned Search | [`UMBRA-v0.3.0-build4.apk`](APK/UMBRA-v0.3.0-build4.apk) |
-| **v0.2.0** | `build3` | Obsidian & Porcelain Liquid Glass redesign, bundled Inter Tight & Instrument Serif typography, frosted floating pill nav, and modal bottom sheets | [`UMBRA-v0.2.0-build3.apk`](APK/UMBRA-v0.2.0-build3.apk) |
-| **v0.1.1** | `build2` | Added **Allow / Block In-App Screenshots** (`FLAG_SECURE`) toggle in Vault Security Settings, Bento Home tile, and Media Viewer menu | [`UMBRA-v0.1.1-build2.apk`](APK/UMBRA-v0.1.1-build2.apk) |
-| **v0.1.0** | `build1` | Initial release with private vault storage, PIN lock, AES-256-GCM encryption, Bento Home, Albums carousel & collage, Photo Editor, and Media3 player | [`UMBRA-v0.1.0-build1.apk`](APK/UMBRA-v0.1.0-build1.apk) |
+<div align="center">
 
-> See [`CHANGELOG.md`](CHANGELOG.md) for the complete version-by-version changelog.
+<table>
+  <tr>
+    <td align="center">
+      <strong>Recommended · Latest &amp; Most Stable Release</strong><br /><br />
+      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/Download%20APK-UMBRA%20v0.4.0%20(Most%20Stable)-34C759?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Download UMBRA v0.4.0" /></a>
+      &nbsp;
+      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases"><img src="https://img.shields.io/badge/All%20GitHub%20Releases-v0.1.0%20--%20v0.4.0-F4F4F6?style=for-the-badge&logo=github&logoColor=111114&labelColor=18181C" alt="All GitHub Releases" /></a>
+    </td>
+  </tr>
+</table>
+
+</div>
+
+All versioned APKs are available on [GitHub Releases](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases) and archived in [`APK/`](APK/):
+
+| Version | Status | Build | Highlights | Download |
+| :--- | :--- | :--- | :--- | :--- |
+| **[`v0.4.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.4.0)** | **Latest · Most Stable** | `build5` | True edge-to-edge full-screen, root `OverlayHost` (zero bottom cropping), redesigned viewer dock, complete EXIF/details sheet with GPS removal, Trash redesign + daily auto-purge, uniform 48dp menus, matching adaptive icon, Sora numerals, Room indexes, Baseline Profile & R8 optimization | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.4.0/UMBRA-v0.4.0-build5.apk) • [Repo APK](APK/UMBRA-v0.4.0-build5.apk) |
+| **[`v0.3.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.3.0)** | Archived | `build4` | 100% offline permission lock-down, scrambled PIN dial keypad, biometric removal, four-tier WebP thumbnail cache + Paging 3, bundled Phosphor icon set & redesigned Search | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.3.0/UMBRA-v0.3.0-build4.apk) • [Repo APK](APK/UMBRA-v0.3.0-build4.apk) |
+| **[`v0.2.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.2.0)** | Archived | `build3` | Obsidian & Porcelain Liquid Glass redesign, bundled Inter Tight & Instrument Serif typography, frosted floating pill nav, and modal bottom sheets | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.2.0/UMBRA-v0.2.0-build3.apk) • [Repo APK](APK/UMBRA-v0.2.0-build3.apk) |
+| **[`v0.1.1`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.1.1)** | Archived | `build2` | Added **Allow / Block In-App Screenshots** (`FLAG_SECURE`) toggle in Vault Security Settings, Bento Home tile, and Media Viewer menu | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.1.1/UMBRA-v0.1.1-build2.apk) • [Repo APK](APK/UMBRA-v0.1.1-build2.apk) |
+| **[`v0.1.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.1.0)** | Archived | `build1` | Initial release with private vault storage, PIN lock, AES-256-GCM encryption, Bento Home, Albums carousel & collage, Photo Editor, and Media3 player | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.1.0/UMBRA-v0.1.0-build1.apk) • [Repo APK](APK/UMBRA-v0.1.0-build1.apk) |
+
+> See [`CHANGELOG.md`](CHANGELOG.md) for the complete version-by-version changelog. Older releases are kept for transparency and testing—**always install `v0.4.0` for daily use.**
 
 ---
 
