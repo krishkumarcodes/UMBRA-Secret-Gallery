@@ -13,24 +13,68 @@
   <a href="#f-droid-readiness"><img src="https://img.shields.io/badge/F--Droid-Ready-1976D2?style=for-the-badge&logo=f-droid&logoColor=white&labelColor=111114" alt="F-Droid Ready" /></a>
   <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Android 8.0+" /></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white&labelColor=111114" alt="Kotlin 2.4" /></a>
-  <a href="#privacy--offline-guarantee"><img src="https://img.shields.io/badge/Network-100%25%20Offline-FF3B30?style=for-the-badge&labelColor=111114" alt="100% Offline" /></a>
+  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/Network-100%25%20Offline-FF3B30?style=for-the-badge&labelColor=111114" alt="100% Offline" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-34C759?style=for-the-badge&labelColor=111114" alt="MIT License" /></a>
 </p>
 
 <p>
+  <a href="#app-preview">Preview</a> •
   <a href="#overview">Overview</a> •
   <a href="#privacy--offline-guarantee">Privacy</a> •
   <a href="#features">Features</a> •
   <a href="#releases--apk-archive">Releases</a> •
   <a href="#f-droid-readiness">F-Droid</a> •
   <a href="#architecture">Architecture</a> •
-  <a href="#building-from-source">Build</a> •
   <a href="#creator">Creator</a>
 </p>
 
-<br />
+</div>
 
-<img src="docs/assets/umbra-showcase.jpg" width="100%" alt="UMBRA Obsidian UI Showcase — Bento Dashboard, Gallery Grid, and Scrambled PIN Dial Pad" />
+---
+
+## App Preview
+
+<div align="center">
+
+#### Core Navigation & Vault Flows
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/screenshots/01-pin-lock.png" width="190" alt="01 - Scrambled PIN Lock" /><br /><sub><strong>01 · Scrambled PIN Lock</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/02-home-vault.png" width="190" alt="02 - Home Bento Dashboard" /><br /><sub><strong>02 · Home Vault</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/03-gallery-grid.png" width="190" alt="03 - Gallery Grid" /><br /><sub><strong>03 · Gallery Grid</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/04-albums-collections.png" width="190" alt="04 - Albums & Smart Collections" /><br /><sub><strong>04 · Albums &amp; Collections</strong></sub></td>
+  </tr>
+</table>
+
+#### Vault Hub & Settings
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/screenshots/05-vault-hub.png" width="190" alt="05 - Vault Hub" /><br /><sub><strong>05 · Vault Hub</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/06-security-lock.png" width="190" alt="06 - Security & Lock" /><br /><sub><strong>06 · Security &amp; Lock</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/07-appearance.png" width="190" alt="07 - Appearance & Background" /><br /><sub><strong>07 · Appearance</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/08-import-storage.png" width="190" alt="08 - Import & Storage" /><br /><sub><strong>08 · Import &amp; Storage</strong></sub></td>
+  </tr>
+</table>
+
+#### Playback, Import & Trash
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/screenshots/09-playback-settings.png" width="190" alt="09 - Playback Settings" /><br /><sub><strong>09 · Playback Settings</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/10-about-offline.png" width="190" alt="10 - About & Offline Proof" /><br /><sub><strong>10 · About &amp; Offline Proof</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/11-import-sheet.png" width="190" alt="11 - Import to UMBRA Sheet" /><br /><sub><strong>11 · Import Sheet</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/12-trash-selection.png" width="190" alt="12 - Trash Selection Mode" /><br /><sub><strong>12 · Trash &amp; 30d Purge</strong></sub></td>
+  </tr>
+</table>
+
+#### Search, Viewer & Photo Editor
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/screenshots/13-search-categories.png" width="190" alt="13 - Search Categories" /><br /><sub><strong>13 · Search Categories</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/14-search-results.png" width="190" alt="14 - Search Results" /><br /><sub><strong>14 · Search Results</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/15-media-viewer.png" width="190" alt="15 - Media Viewer" /><br /><sub><strong>15 · Media Viewer</strong></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/16-photo-editor.png" width="190" alt="16 - Photo Editor" /><br /><sub><strong>16 · Photo Editor</strong></sub></td>
+  </tr>
+</table>
 
 </div>
 
@@ -44,7 +88,7 @@
 
 ## Privacy & Offline Guarantee
 
-UMBRA is built from the ground up so it **cannot** transmit data off your device:
+UMBRA is built from the ground up so it **cannot** transmit data off your device (see the full [Privacy Policy](PRIVACY.md)):
 
 | Safeguard | Implementation |
 | :--- | :--- |
@@ -108,7 +152,7 @@ UMBRA is configured to satisfy F-Droid's strict FOSS and reproducible-build poli
 - **100% FOSS Dependencies:** Zero proprietary libraries, Play Services, Firebase, or closed-source SDKs in [`gradle/libs.versions.toml`](gradle/libs.versions.toml) and [`app/build.gradle.kts`](app/build.gradle.kts).
 - **Reproducible Build Flags:** `dependenciesInfo { includeInApk = false }` strips Google Play signing/dependency metadata blocks from release APKs.
 - **No Anti-Features:** Zero network permissions, zero ads, zero tracking, zero non-free assets.
-- **Fastlane Store Metadata Included:** Complete listing metadata, short/full descriptions, changelog (`5.txt`), icon, and feature graphic under [`fastlane/metadata/android/en-US/`](fastlane/metadata/android/en-US/).
+- **Fastlane Store Metadata Included:** Complete listing metadata, short/full descriptions, changelog (`5.txt`), icon, and phone screenshots under [`fastlane/metadata/android/en-US/`](fastlane/metadata/android/en-US/).
 
 ---
 
@@ -119,8 +163,10 @@ UMBRA uses **MVVM** with manual constructor injection and modular separation acr
 ```text
 UMBRA-Secret-Gallery/
 ├── APK/                                    # Versioned release APKs (v0.1.0 – v0.4.0)
-├── docs/assets/                            # README app icon & showcase preview
-├── fastlane/metadata/android/en-US/        # F-Droid store listing, changelogs & graphics
+├── docs/
+│   ├── assets/                             # App icon asset
+│   └── screenshots/                        # 16 chronological app screenshots (01 – 16)
+├── fastlane/metadata/android/en-US/        # F-Droid store listing, changelogs & screenshots
 ├── app/
 │   ├── build.gradle.kts                    # Android config, R8 minification & resource shrinking
 │   ├── proguard-rules.pro                  # ProGuard/R8 rules for Room, WorkManager & Exif
@@ -144,6 +190,7 @@ UMBRA-Secret-Gallery/
 │       └── res/                            # Adaptive icons, Phosphor vectors, fonts & XML configs
 ├── CHANGELOG.md
 ├── LICENSE
+├── PRIVACY.md
 └── README.md
 ```
 
@@ -213,5 +260,5 @@ cd UMBRA-Secret-Gallery
 
 ## License
 
-UMBRA is free and open-source software licensed under the **[MIT License](LICENSE)**.
-Contributions, issues, and pull requests are welcome—please keep all changes strictly **100% offline** with zero network permissions or third-party tracking.
+UMBRA is free and open-source software licensed under the **[MIT License](LICENSE)**.  
+Privacy Policy: **[PRIVACY.md](PRIVACY.md)** · Contributions, issues, and pull requests are welcome—please keep all changes strictly **100% offline**.
