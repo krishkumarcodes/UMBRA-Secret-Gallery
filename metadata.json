@@ -1,0 +1,6 @@
+{
+  "name": "UMBRA",
+  "description": "Private offline media vault and gallery with Liquid Glass design, PIN & biometric lock, encrypted storage, albums, collage editor, and Media3 video player.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
