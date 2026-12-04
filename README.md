@@ -1,122 +1,162 @@
 <div align="center">
 
-# 🥷 UMBRA
-### *Private Offline Media Vault & Gallery*
+<img src="docs/assets/umbra-icon.png" width="96" height="96" alt="UMBRA App Icon" />
 
-[![Version](https://img.shields.io/badge/version-v0.4.0-emerald?style=flat-square)](APK/UMBRA-v0.4.0-build5.apk)
-[![Android](https://img.shields.io/badge/Platform-Android%2026%2B-blue?style=flat-square)](https://developer.android.com)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4-purple?style=flat-square)](https://kotlinlang.org)
-[![Compose](https://img.shields.io/badge/Jetpack%20Compose-M3-cyan?style=flat-square)](https://developer.android.com/jetpack/compose)
-[![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+# UMBRA
 
-*An uncompromisingly private, offline-first media gallery and secure vault built with Jetpack Compose, Material Design 3, and AES-256 encryption.*
+**Private Offline Media Vault & Gallery** — *Keep it in the dark.*
+
+[![Latest Release](https://img.shields.io/badge/Release-v0.4.0%20(build5)-F4F4F6?style=for-the-badge&labelColor=141418)](APK/UMBRA-v0.4.0-build5.apk)
+[![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=141418)](https://developer.android.com)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white&labelColor=141418)](https://kotlinlang.org)
+[![Offline](https://img.shields.io/badge/Network-100%25%20Offline-FF3B30?style=for-the-badge&labelColor=141418)](#privacy--offline-guarantee)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge&labelColor=141418)](LICENSE)
+
+<br />
+
+<img src="docs/assets/umbra-showcase.jpg" width="100%" alt="UMBRA Obsidian UI Showcase — Bento Dashboard, Gallery Grid, and Scrambled PIN Keypad" />
 
 </div>
 
 ---
 
-## ✨ Overview
+## Overview
 
-**UMBRA** is a state-of-the-art Android media gallery and encrypted vault designed for users who value absolute digital privacy. Operating **100% offline** (stripped of all internet and network permissions), UMBRA combines an exquisite **Liquid Glass / Obsidian & Porcelain** design system with robust security features including a scrambled PIN dial keypad, AES-256-GCM chunked file encryption, tiered WebP thumbnail caching, Paging 3 pagination, and an in-composition overlay host.
-
----
-
-## 📸 Screenshots & UI Preview
-
-| Bento Dashboard | Gallery Timeline | Vault Viewer | Secure PIN Lock |
-| :---: | :---: | :---: | :---: |
-| *Dark Obsidian theme with widgets, status, and instant search* | *Fluid Paging 3 timeline with fast-scroll date bubbles* | *Opaque immersive viewer with 5-icon action dock* | *Scrambled 0–9 dial pad with crimson ripple feedback* |
+**UMBRA** is a private, 100% offline media vault and gallery for Android built with **Kotlin**, **Jetpack Compose**, and **Material Design 3**. Designed around an **Obsidian (`#0A0A0C`) & Porcelain (`#F4F4F6`)** aesthetic with bundled **Inter Tight**, **Instrument Serif**, and **Sora** typography, UMBRA keeps personal photos, videos, and GIFs isolated inside private app storage with optional AES-256-GCM encryption and zero network access.
 
 ---
 
-## 🚀 Key Features
+## Privacy & Offline Guarantee
 
-- **🛡️ 100% Offline Lock-Down:** Stripped of `INTERNET` and `ACCESS_NETWORK_STATE` permissions with a strict deny-all network security config. Zero telemetry or data leakage.
-- **🔐 Encrypted Private Vault:** AES-256-GCM file encryption backed by Android Keystore and salted PBKDF2 PIN hashing.
-- **🔢 Scrambled PIN Dial Pad:** Dedicated scrambled 0–9 keypad preventing shoulder-surfing, with crimson tactile touch feedback and spring animations.
-- **🎨 Liquid Glass UI & Design System:** Crafted with Obsidian (`#0A0A0C`), Porcelain (`#F4F4F6`), bundled **Inter Tight**, **Instrument Serif**, and **Sora** tabular numbers.
-- **📐 True Edge-to-Edge & Overlay Host:** Immersive edge-to-edge rendering with a transparent navigation bar, status bar integration, and an in-composition `OverlayHost` ensuring bottom sheets and dialogs never clip.
-- **⚡ High-Performance Architecture:** Four-tier WebP thumbnail cache (`160px`, `384px`, `768px`, `1536px`), Paging 3 grid streaming, Room database indexes, and R8 minification.
-- **🎬 Media3 ExoPlayer & Tools:** Encrypted O(1) video streaming, built-in photo editor, EXIF metadata viewer, slideshow mode, and bulk export to phone gallery.
+UMBRA is engineered so it **cannot** communicate over the network:
 
----
-
-## 📦 Release APKs
-
-All tagged release builds are safely stored in the `/APK` directory for direct sideloading and testing:
-
-| Version | Build Tag | Release Date | APK Artifact | Status |
-| :--- | :--- | :--- | :--- | :--- |
-| **v0.4.0** | `build5` | December 2026 | [`UMBRA-v0.4.0-build5.apk`](APK/UMBRA-v0.4.0-build5.apk) | ⭐ Latest (Edge-to-edge, OverlayHost, Viewer Redesign) |
-| **v0.3.0** | `build4` | December 2026 | [`UMBRA-v0.3.0-build4.apk`](APK/UMBRA-v0.3.0-build4.apk) | Offline lock-down, Scrambled PIN, Tiered WebP cache |
-| **v0.2.0** | `build3` | November 2026 | [`UMBRA-v0.2.0-build3.apk`](APK/UMBRA-v0.2.0-build3.apk) | Obsidian & Porcelain redesign, Modal sheets |
-| **v0.1.1** | `build2` | November 2026 | [`UMBRA-v0.1.1-build2.apk`](APK/UMBRA-v0.1.1-build2.apk) | Screenshot toggle & Bento Quick Tile |
-| **v0.1.0** | `build1` | October 2026 | [`UMBRA-v0.1.0-build1.apk`](APK/UMBRA-v0.1.0-build1.apk) | Initial release |
+- `android.permission.INTERNET` and `android.permission.ACCESS_NETWORK_STATE` are explicitly stripped via `tools:node="remove"` in [`AndroidManifest.xml`](app/src/main/AndroidManifest.xml).
+- `android:usesCleartextTraffic="false"` and a strict deny-all [`network_security_config.xml`](app/src/main/res/xml/network_security_config.xml) block all outbound connections.
+- `android:allowBackup="false"` prevents automatic cloud backups from exposing vault contents.
+- Media files are stored privately inside `filesDir/vault/` and excluded from system media scanners.
 
 ---
 
-## 🏗️ Project Architecture & File Structure
+## Key Features
 
-UMBRA follows clean **MVVM architecture** with modular separation of concerns:
+### Security & Disguise
+- **Scrambled 0–9 PIN Dial Keypad:** Randomized digit layout on every unlock (`PinDialPad`) with crimson touch-ring feedback, exponential lockout, and `Reduce motion` support.
+- **Chunked AES-256-GCM Encryption:** Optional file-level encryption backed by the Android Keystore (`CryptoManager`) and salted PBKDF2 PIN hashing (`PinManager`), plus O(1) encrypted video seek streaming.
+- **Disguise Launcher Mode:** Switch the home-screen launcher icon and label to **Calculator** or **Notes** via Android activity aliases.
+- **Screenshot Guard (`FLAG_SECURE`):** Toggle in-app screenshot blocking from Vault Security Settings, the Home Bento quick tile, or the Media Viewer menu.
+- **Encrypted `.umbra` Backups:** Password-protected full vault export and restore, plus album ZIP and MediaStore exports.
+
+### Gallery, Albums & Organization
+- **Bento Home Dashboard:** At-a-glance storage metrics, quick screenshot toggle, recently imported strip, and smart collection shortcuts.
+- **Paging 3 Media Grids:** Smooth scrolling across thousands of items with Timeline, Grid, Masonry, and Card layouts plus a fast-scroll date indicator.
+- **Four-Tier WebP Thumbnail Cache:** Adaptive `160px`, `384px`, `768px`, and `1536px` thumbnail tiers with Auto or manual Low / Medium / High quality presets.
+- **Albums & Interactive Collage Canvas:** Coverflow carousel, PIN-locked albums, custom covers, and interactive collage layouts.
+- **Search, Smart Cleanup & 30-Day Trash:** 150ms-debounced search across file names and tags, SHA-256 / perceptual-hash duplicate & blur detection, and a 30-day Trash bin with daily offline `WorkManager` auto-purge.
+
+### Viewer, Player & Editor
+- **Opaque Immersive Viewer:** True edge-to-edge viewer with gesture zoom/pan/dismiss and a floating 64dp squircle 5-icon action dock (**Favorite**, **Info**, **Tag**, **Share**, **Edit**) alongside a separate **Delete** squircle with instant Undo.
+- **Media3 ExoPlayer:** Hardware-accelerated playback, speed/loop/mute controls, swipe brightness/volume gestures, sidecar subtitles, audio track selection, and Picture-in-Picture.
+- **Full EXIF & Metadata Sheet:** Displays camera, lens, exposure, video codec/bitrate, tag chips, and optional GPS coordinates with one-tap offline location stripping.
+- **Built-in Photo Editor & Slideshow:** Off-thread rotate, flip, crop, brightness/contrast/saturation adjustments, filters, and a low-overhead slideshow mode.
+
+---
+
+## Releases & APK Downloads
+
+All release APKs are archived in the [`APK/`](APK/) directory so every version remains available for inspection and testing:
+
+| Version | Build | Notes | Download |
+| :--- | :--- | :--- | :--- |
+| **v0.4.0** | `build5` | **Latest** — True edge-to-edge full-screen, in-app `OverlayHost` (zero bottom cropping), redesigned viewer dock, complete EXIF/details sheet, Trash redesign, uniform 48dp menus, matching launcher icon, Sora numerals, Room indexes, Baseline Profile & R8 release optimization | [`UMBRA-v0.4.0-build5.apk`](APK/UMBRA-v0.4.0-build5.apk) |
+| **v0.3.0** | `build4` | 100% offline permission lock-down, scrambled PIN dial keypad, biometric removal, four-tier WebP cache + Paging 3, Phosphor icon set & redesigned Search | [`UMBRA-v0.3.0-build4.apk`](APK/UMBRA-v0.3.0-build4.apk) |
+| **v0.2.0** | `build3` | Obsidian & Porcelain visual redesign, bundled Inter Tight & Instrument Serif typography, frosted floating pill nav, and modal bottom sheets | [`UMBRA-v0.2.0-build3.apk`](APK/UMBRA-v0.2.0-build3.apk) |
+| **v0.1.1** | `build2` | Added **Allow / Block In-App Screenshots** (`FLAG_SECURE`) toggle in Settings, Bento Home tile, and Viewer menu | [`UMBRA-v0.1.1-build2.apk`](APK/UMBRA-v0.1.1-build2.apk) |
+| **v0.1.0** | `build1` | Initial release with private vault storage, PIN lock, AES-256-GCM encryption, Bento Home, Albums, Photo Editor, and Media3 player | [`UMBRA-v0.1.0-build1.apk`](APK/UMBRA-v0.1.0-build1.apk) |
+
+> See [`CHANGELOG.md`](CHANGELOG.md) for the complete version-by-version breakdown.
+
+---
+
+## Architecture & Project Structure
+
+UMBRA is structured around **MVVM** with a clean separation between data/security layers, dependency injection, and Jetpack Compose UI:
 
 ```text
-/
-├── APK/                          # Compiled release APK artifacts (v0.1.0 to v0.4.0)
+UMBRA/
+├── APK/                                  # Archived versioned APK builds (build1 – build5)
+├── docs/
+│   └── assets/                           # README icon & showcase artwork
 ├── app/
-│   ├── build.gradle.kts            # App-level Gradle configuration (R8 enabled)
+│   ├── build.gradle.kts                  # Android application config, R8 & resource shrinking
+│   ├── proguard-rules.pro                # Keep rules for Room, Serialization, WorkManager & Exif
 │   └── src/main/
-│       ├── AndroidManifest.xml     # Offline security config & activity aliases
-│       ├── baseline-prof.txt       # Baseline Profile for fast cold start & scrolling
+│       ├── AndroidManifest.xml           # Offline permissions, FileProvider & disguise aliases
+│       ├── baseline-prof.txt             # Startup & scroll Baseline Profile
 │       ├── java/com/example/
-│       │   ├── MainActivity.kt     # Root host, edge-to-edge window setup & navigation
-│       │   ├── UmbraApplication.kt # Application context & lazy background purge worker
-│       │   ├── data/               # Data layer
-│       │   │   ├── db/             # Room Database, DAOs, Entities, MIGRATION_1_2
-│       │   │   ├── prefs/          # DataStore preferences repository
-│       │   │   ├── security/       # AES-256 CryptoManager & PBKDF2 PinManager
-│       │   │   └── vault/          # Vault repository & TrashPurgeWorker
-│       │   ├── di/                 # Dependency injection container (AppContainer)
-│       │   └── ui/                 # Presentation layer
-│       │       ├── UmbraViewModel.kt # Central ViewModel managing UI state & flows
-│       │       ├── components/     # Reusable UI primitives (OverlayHost, GlassSurface, etc.)
-│       │       └── screens/        # Screen composables (Gallery, Albums, Vault, Viewer, etc.)
-│       └── res/                    # Resources (drawables, fonts, values, xml)
-├── build.gradle.kts                # Project-level build configuration
-├── settings.gradle.kts             # Gradle settings & repositories
-├── CHANGELOG.md                    # Detailed version history and changelog
-└── metadata.json                   # AI Studio platform metadata
+│       │   ├── UmbraApplication.kt       # Lazy AppContainer, Coil factory & daily TrashPurgeWorker
+│       │   ├── MainActivity.kt           # Edge-to-edge host, SplashScreen, PiP & root OverlayHost
+│       │   ├── di/
+│       │   │   └── AppContainer.kt       # Manual constructor DI graph
+│       │   ├── data/
+│       │   │   ├── db/                   # Room v2 database, entities, DAOs, indexes & MIGRATION_1_2
+│       │   │   ├── prefs/                # Jetpack DataStore user preferences
+│       │   │   ├── security/             # CryptoManager (AES-GCM) & PinManager (PBKDF2)
+│       │   │   └── vault/                # VaultRepository, Thumbnails, ImportForegroundService, TrashPurgeWorker
+│       │   └── ui/
+│       │       ├── UmbraViewModel.kt     # Reactive StateFlow & Paging3 state management
+│       │       ├── theme/                # Obsidian/Porcelain ColorScheme, Typography & Shapes
+│       │       ├── components/           # OverlayHost, FloatingGlassNav, PinDialPad, CollectionHeader, UmbraIcons
+│       │       └── screens/              # HomeBento, Gallery, Albums, Search, Viewer, Editor, Trash & Settings
+│       └── res/                          # Adaptive/legacy icons, Phosphor vectors, bundled TTF fonts & XML configs
+├── build.gradle.kts                      # Root Gradle plugin setup
+├── gradle/libs.versions.toml             # Centralized version catalog
+├── CHANGELOG.md                          # Detailed release notes
+├── LICENSE                               # MIT License
+└── README.md
 ```
 
 ---
 
-## 🛠️ Building & Development
+## Tech Stack
 
-Prerequisites:
-- Android Studio Ladybug / Koala or later
-- Android SDK 36 (Compile & Target SDK)
-- JDK 11
+| Layer | Technology |
+| :--- | :--- |
+| **Language & UI** | Kotlin `2.4`, Jetpack Compose (BOM `2024.09.00`), Material 3, Navigation Compose |
+| **Persistence & Paging** | Room `2.7.0` (with KSP & Paging 3 integration), Jetpack DataStore `1.1.7` |
+| **Media & Imaging** | Media3 ExoPlayer `1.5.1`, Coil `2.7.0` (GIF & Video), AndroidX ExifInterface & Palette |
+| **Security & Background** | Android Keystore AES-256-GCM, PBKDF2 PIN hashing, WorkManager `2.10.0` (offline daily purge) |
+| **Optimization** | R8 minification, resource shrinking, Baseline Profile (`profileinstaller`), Android SplashScreen API |
 
-To build the project locally via terminal:
+---
+
+## Building from Source
+
+### Prerequisites
+- **Android Studio** Ladybug or newer (AGP `9.1.1`)
+- **JDK 11**
+- **Android SDK 36** (Min SDK `26` / Android 8.0+)
+
+### Commands
 
 ```bash
-# Assemble debug APK
+# Build debug APK
 gradle :app:assembleDebug
 
-# Assemble release APK (requires keystore configuration)
+# Build R8-minified release APK (configure signing env vars or keystore first)
 gradle :app:assembleRelease
 
-# Run unit and Robolectric test suite
+# Run local unit tests
 gradle :app:testDebugUnitTest
 ```
 
 ---
 
-## 📄 Changelog
+## Contributing
 
-See [CHANGELOG.md](CHANGELOG.md) for full version history, breaking changes, and migration details.
+Contributions, bug reports, and pull requests are welcome! Please keep all changes strictly **100% offline**—any PR introducing network permissions, analytics SDKs, or external telemetry will not be accepted.
 
 ---
 
-## 📜 License
+## License
 
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for more information.
+Licensed under the [MIT License](LICENSE).
