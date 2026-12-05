@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome crescent using EvenOdd subtraction + subtle 4-point sparkle -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M51,29 A23,23 0 1,1 50.99,29 Z M59,37 A21,21 0 1,0 59.01,37 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M67.5,31.5 L68.3,33.7 L70.5,34.5 L68.3,35.3 L67.5,37.5 L66.7,35.3 L64.5,34.5 L66.7,33.7 Z" />
+</vector>

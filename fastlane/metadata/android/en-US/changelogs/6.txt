@@ -1,0 +1,7 @@
+v0.5.0 (build6)
+- HorizontalPager photo/video viewer with 16dp spacing, depth scale, 24dp edge rubber-band & 768px neighbor preloading
+- Rebuilt ZoomableImage: centroid pinch 1x-8x, clamped pan + fling, double-tap Fill/2.5x, zoom-edge pager handoff & >4096px tiled decoding
+- Precision Dial slider with Sora preview bubble, adaptive speed & 25ms haptic ticks
+- Pull-up Quick panel (Favorite/Tag/Delete + 4-col Nearby grid), Rotate view & Fit/Fill memory
+- Single shared Media3 ExoPlayer with custom seekbar, +/-10s double-tap & error export
+- Long-press peek preview in grids, two-photo Compare mode & Appearance Viewer settings

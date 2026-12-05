@@ -1,0 +1,6 @@
+v0.4.0 (build5)
+- True edge-to-edge full-screen layout with transparent system bars and in-app OverlayHost (fixes bottom sheet cropping)
+- Redesigned photo/video viewer dock with 5-icon squircle dock and separate red Delete squircle
+- Complete viewer actions: Favorite, Tags, Slideshow, Set background, Album cover, MediaStore export, Rename, Photo Editor, Share
+- Redesigned Media Details with full EXIF/video metadata and inline GPS removal
+- Redesigned Trash with 30-day countdown badges and daily offline auto-purge

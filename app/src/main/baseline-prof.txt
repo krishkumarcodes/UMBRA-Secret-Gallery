@@ -1,0 +1,14 @@
+# UMBRA v0.4.0 Baseline Profile for fast cold start and 60/120fps scrolling
+HSPLcom/example/UmbraApplication;->onCreate()V
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/di/AppContainer;-><init>(Landroid/content/Context;)V
+HSPLcom/example/data/db/UmbraDatabase$Companion;->getInstance(Landroid/content/Context;)Lcom/example/data/db/UmbraDatabase;
+HSPLcom/example/data/prefs/PrefsRepository;-><init>(Landroid/content/Context;)V
+HSPLcom/example/data/vault/VaultRepository;-><init>(Landroid/content/Context;Lcom/example/data/db/UmbraDatabase;Lcom/example/data/prefs/PrefsRepository;Lcom/example/data/security/CryptoManager;)V
+HSPLcom/example/ui/UmbraViewModel;-><init>(Lcom/example/data/vault/VaultRepository;Lcom/example/data/prefs/PrefsRepository;Lcom/example/data/security/PinManager;)V
+HSPLcom/example/ui/components/OverlayHostKt;->OverlayHost(Lcom/example/ui/components/OverlayController;Lkotlin/jvm/functions/Function2;Landroidx/compose/runtime/Composer;I)V
+HSPLcom/example/ui/components/FloatingGlassNavKt;->FloatingGlassNav(Lcom/example/ui/components/UmbraTab;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ZLandroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+HSPLcom/example/ui/screens/LockScreenKt;->LockScreen(Lcom/example/ui/UmbraUiState;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
+HSPLcom/example/ui/screens/HomeBentoScreenKt;->HomeBentoScreen(Lcom/example/ui/UmbraUiState;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V
+HSPLcom/example/ui/screens/GalleryScreenKt;->GalleryScreen(Lcom/example/ui/UmbraUiState;Landroidx/paging/compose/LazyPagingItems;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;I)V
+HSPLcom/example/ui/components/MediaTileComponentsKt;->MediaThumbnailTile(Lcom/example/data/db/MediaItem;ZZZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;Ljava/lang/String;Landroidx/compose/runtime/Composer;II)V

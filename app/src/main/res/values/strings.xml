@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">UMBRA</string>
+    <string name="app_tagline">Keep it in the dark.</string>
+    <string name="disguise_calc_name">Calculator</string>
+    <string name="disguise_notes_name">Notes</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_gallery">Gallery</string>
+    <string name="nav_albums">Albums</string>
+    <string name="nav_vault">Vault</string>
+    <string name="import_media">Import Media</string>
+    <string name="import_channel_name">Vault Imports</string>
+    <string name="import_channel_desc">Background progress for importing media into UMBRA</string>
+    <string name="uninstall_warning_title">Offline Vault Notice</string>
+    <string name="uninstall_warning_body">Media inside UMBRA is stored privately on this device and is permanently deleted if you uninstall the app. Use Export or Vault Backup in Settings to keep a copy of anything important.</string>
+    <string name="dont_show_again">Don\'t show again</string>
+</resources>
