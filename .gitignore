@@ -21,3 +21,5 @@ metadata.json
 /public/
 /.build-outputs/
 /.aistudio/
+*.jks
+*.keystore

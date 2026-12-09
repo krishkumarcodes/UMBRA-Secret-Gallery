@@ -1,0 +1,4 @@
+UMBRA v0.5.1 (build7):
+- Redesigned Timeline Dial with a 32-bar overview strip, fisheye ruler ticks, ember center needle with soft glow, month and item number labels, press-and-hold step buttons, and top grab handle for the Quick panel
+- Redesigned Circular Action Dock with a 64dp pill capsule, 5 circular 48dp action buttons (Favorite, Info, Tag, Share, Edit), and a separate 64dp round red Delete button
+- Compact viewer dial mode on screens shorter than 700dp and 100% offline verified release build

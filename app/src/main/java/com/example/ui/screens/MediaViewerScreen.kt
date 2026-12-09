@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -624,8 +625,12 @@ fun MediaViewerScreen(
             }
         }
 
-        // Top soft gradient scrim + Top Bar (dims to 40% while scrubbing the dial)
-        val chromeAlpha = if (isScrubbingDial) 0.40f else 1f
+        // Top soft gradient scrim + Top Bar (dims to 40% while scrubbing, restores 150ms after release)
+        val chromeAlpha by animateFloatAsState(
+            targetValue = if (isScrubbingDial) 0.40f else 1f,
+            animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 150, easing = FastOutSlowInEasing),
+            label = "viewer_chrome_alpha"
+        )
         AnimatedVisibility(
             visible = chromeVisible && !showEditor && !slideshowActive,
             enter = fadeIn(tween(if (theme.reduceMotion) 0 else 120)),
@@ -833,8 +838,7 @@ fun MediaViewerScreen(
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     tooltipLabel?.let { tip ->
                         AppSurface(
@@ -849,6 +853,7 @@ fun MediaViewerScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
 
                     val showDialSlider = items.size > 1 &&
@@ -862,9 +867,13 @@ fun MediaViewerScreen(
                             totalCount = items.size,
                             thumbVersion = thumbVersion
                         )
+                        if (isScrubbingDial) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
                         DialSliderBar(
                             totalCount = items.size,
                             currentIndex = pagerState.currentPage,
+                            items = items,
                             onIndexSelected = { idx ->
                                 scope.launch { pagerState.scrollToPage(idx) }
                             },
@@ -874,15 +883,24 @@ fun MediaViewerScreen(
                                 quickPanelOpen = true
                             }
                         )
+                        Spacer(modifier = Modifier.height(10.dp))
                     } else if (currentItem.type == MediaType.VIDEO) {
                         // Reserve slot height so VaultVideoPlayerPage's internal controls sit above the dock without overlap
                         Spacer(modifier = Modifier.height(104.dp))
                     }
 
-                    val dockShape = RoundedCornerShape(24.dp)
+                    val dockShape = CircleShape
                     val dockBorderBrush = remember(theme.isDark) {
                         val base = if (theme.isDark) Color.White else Color.Black
-                        Brush.linearGradient(listOf(base.copy(alpha = 0.14f), base.copy(alpha = 0.04f)))
+                        Brush.linearGradient(listOf(base.copy(alpha = 0.16f), base.copy(alpha = 0.04f)))
+                    }
+                    val dockHighlightBrush = remember(theme.isDark) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (theme.isDark) 0.04f else 0.35f),
+                                Color.Transparent
+                            )
+                        )
                     }
                     val dockFill = theme.surface.copy(alpha = 0.92f)
 
@@ -900,6 +918,7 @@ fun MediaViewerScreen(
                                     .height(64.dp)
                                     .clip(dockShape)
                                     .background(dockFill, dockShape)
+                                    .background(dockHighlightBrush, dockShape)
                                     .border(BorderStroke(1.dp, dockBorderBrush), dockShape)
                                     .clickable {
                                         haptics.confirm()
@@ -925,12 +944,12 @@ fun MediaViewerScreen(
                                 }
                             }
 
-                            ViewerSeparateSquircleButton(
+                            ViewerSeparateCircleButton(
                                 iconRes = UmbraIcons.Trash,
                                 contentDescription = "Delete forever",
-                                tint = UmbraColors.Destructive,
+                                tint = Color(0xFFFF5A52),
                                 fill = dockFill,
-                                borderBrush = dockBorderBrush,
+                                highlightBrush = dockHighlightBrush,
                                 onLongPress = { tooltipLabel = "Delete forever" },
                                 onClick = { showDeleteForeverConfirm = true }
                             )
@@ -941,16 +960,18 @@ fun MediaViewerScreen(
                                     .height(64.dp)
                                     .clip(dockShape)
                                     .background(dockFill, dockShape)
+                                    .background(dockHighlightBrush, dockShape)
                                     .border(BorderStroke(1.dp, dockBorderBrush), dockShape)
                                     .padding(horizontal = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                DockSquircleIconButton(
+                                DockCircularIconButton(
                                     iconRes = if (isCurrentFav) UmbraIcons.HeartFill else UmbraIcons.Heart,
                                     contentDescription = if (isCurrentFav) "Remove favorite" else "Favorite",
-                                    tint = if (isCurrentFav) UmbraColors.Destructive else theme.textPrimary,
+                                    tint = if (isCurrentFav) Color(0xFFFF5A6E) else theme.textPrimary.copy(alpha = 0.90f),
                                     iconScale = heartScale.value,
+                                    activeBackground = if (isCurrentFav) Color(0xFFFF5A6E).copy(alpha = 0.14f) else null,
                                     onLongPress = { tooltipLabel = "Favorite" },
                                     onClick = {
                                         haptics.tick()
@@ -958,32 +979,32 @@ fun MediaViewerScreen(
                                         onToggleFavorite(currentItem)
                                     }
                                 )
-                                DockSquircleIconButton(
+                                DockCircularIconButton(
                                     iconRes = UmbraIcons.Info,
                                     contentDescription = "Details",
-                                    tint = theme.textPrimary,
+                                    tint = theme.textPrimary.copy(alpha = 0.90f),
                                     onLongPress = { tooltipLabel = "Info" },
                                     onClick = { showDetailsSheet = true }
                                 )
-                                DockSquircleIconButton(
-                                    iconRes = UmbraIcons.Sparkle,
+                                DockCircularIconButton(
+                                    iconRes = UmbraIcons.Tag,
                                     contentDescription = "Tags",
-                                    tint = theme.textPrimary,
+                                    tint = theme.textPrimary.copy(alpha = 0.90f),
                                     onLongPress = { tooltipLabel = "Tags" },
                                     onClick = { showTagsSheet = true }
                                 )
-                                DockSquircleIconButton(
+                                DockCircularIconButton(
                                     iconRes = UmbraIcons.ShareNetwork,
                                     contentDescription = "Share",
-                                    tint = theme.textPrimary,
+                                    tint = theme.textPrimary.copy(alpha = 0.90f),
                                     onLongPress = { tooltipLabel = "Share" },
                                     onClick = { onShareItem(currentItem) }
                                 )
                                 val canEdit = currentItem.type == MediaType.IMAGE
-                                DockSquircleIconButton(
-                                    iconRes = UmbraIcons.PencilSimple,
+                                DockCircularIconButton(
+                                    iconRes = UmbraIcons.SlidersHorizontal,
                                     contentDescription = "Edit",
-                                    tint = if (canEdit) theme.textPrimary else theme.textTertiary.copy(alpha = 0.45f),
+                                    tint = if (canEdit) theme.textPrimary.copy(alpha = 0.90f) else theme.textTertiary.copy(alpha = 0.45f),
                                     onLongPress = { tooltipLabel = if (canEdit) "Edit" else "Photos only" },
                                     onClick = {
                                         if (canEdit) {
@@ -995,12 +1016,12 @@ fun MediaViewerScreen(
                                 )
                             }
 
-                            ViewerSeparateSquircleButton(
+                            ViewerSeparateCircleButton(
                                 iconRes = UmbraIcons.Trash,
                                 contentDescription = "Move to Trash",
-                                tint = UmbraColors.Destructive,
+                                tint = Color(0xFFFF5A52),
                                 fill = dockFill,
-                                borderBrush = dockBorderBrush,
+                                highlightBrush = dockHighlightBrush,
                                 onLongPress = { tooltipLabel = "Move to Trash" },
                                 onClick = {
                                     haptics.confirm()
@@ -1289,19 +1310,25 @@ fun MediaViewerScreen(
 
 @kotlin.OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DockSquircleIconButton(
+private fun DockCircularIconButton(
     @DrawableRes iconRes: Int,
     contentDescription: String,
     tint: Color,
     iconScale: Float = 1f,
+    activeBackground: Color? = null,
     onLongPress: () -> Unit,
     onClick: () -> Unit
 ) {
     val theme = LocalUmbraTheme.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale = if (pressed && !theme.reduceMotion) 0.94f else 1f
-    val squircle = RoundedCornerShape(16.dp)
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !theme.reduceMotion) 0.92f else 1f,
+        animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 100, easing = FastOutSlowInEasing),
+        label = "dock_btn_scale"
+    )
+    val shape = CircleShape
+    val keyRingColor = if (theme.isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f)
 
     Box(
         modifier = Modifier
@@ -1310,8 +1337,12 @@ private fun DockSquircleIconButton(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(squircle)
-            .background(if (pressed) theme.surfaceRaised else Color.Transparent, squircle)
+            .clip(shape)
+            .background(
+                activeBackground ?: if (pressed) theme.surfaceRaised else Color.Transparent,
+                shape
+            )
+            .border(1.dp, keyRingColor, shape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1336,12 +1367,12 @@ private fun DockSquircleIconButton(
 
 @kotlin.OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ViewerSeparateSquircleButton(
+private fun ViewerSeparateCircleButton(
     @DrawableRes iconRes: Int,
     contentDescription: String,
     tint: Color,
     fill: Color,
-    borderBrush: Brush,
+    highlightBrush: Brush,
     onLongPress: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -1349,8 +1380,12 @@ private fun ViewerSeparateSquircleButton(
     val haptics = LocalUmbraHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale = if (pressed && !theme.reduceMotion) 0.94f else 1f
-    val shape = RoundedCornerShape(24.dp)
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !theme.reduceMotion) 0.92f else 1f,
+        animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 100, easing = FastOutSlowInEasing),
+        label = "viewer_delete_scale"
+    )
+    val shape = CircleShape
 
     Box(
         modifier = Modifier
@@ -1360,8 +1395,10 @@ private fun ViewerSeparateSquircleButton(
                 scaleY = scale
             }
             .clip(shape)
-            .background(if (pressed) theme.surfaceRaised else fill, shape)
-            .border(BorderStroke(1.dp, borderBrush), shape)
+            .background(fill, shape)
+            .background(highlightBrush, shape)
+            .background(if (pressed) Color(0xFFFF5A52).copy(alpha = 0.14f) else Color.Transparent, shape)
+            .border(1.dp, Color(0xFFFF5A52).copy(alpha = 0.35f), shape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,

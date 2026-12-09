@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.1 (build7)
+- **Timeline Dial Redesign:** Replaced the flat tick dial with a precision 100dp Timeline Dial featuring an overview strip (32 slim bars showing done/remaining/ember boundary bar), fisheye ruler with fine tick marks, fixed ember center needle with soft glow, month labels, ‹ › step buttons with press-and-hold acceleration, and a top grab handle to open the Quick panel.
+- **Circular Action Dock Redesign:** Replaced the squarish viewer dock with a cohesive round action dock (64dp capsule with 5 circular 48dp action buttons for Favorite, Info, Tag, Share, Edit, plus a separate 64dp round red Delete button).
+- **Version v0.5.1 Build 7:** Optimized R8 release build maintaining full backward compatibility and clean in-place updates.
+
 ## v0.5.0 (build6)
 - **Full-Collection Viewer & `HorizontalPager` Engine:** Every collection (Gallery, Albums, Smart collections, Search, Recently imported, Trash) passes its sorted/filtered ID list into a GPU-accelerated `HorizontalPager` with `beyondViewportPageCount = 1`, `16dp` gaps, subtle leave depth (`1.0→0.94`, alpha `1.0→0.6`), `24dp` rubber-band edge overscroll with light haptic bump, instant `768px` neighbor preloading, TalkBack page announcements/actions, and return scroll-back to the last viewed item.
 - **Rebuilt Pinch-Zoom, Pan & Tiled Sharpness (`ZoomableImage`):** Two-finger centroid-anchored pinch zoom (`1×–8×` with `0.85×` / `1.15×` elastic bounds), clamped pan with `40dp` overscroll & natural fling deceleration, single/double-tap arbitration (`200ms` Fill/`2.5×` toggle), zoom-edge horizontal pager handoff, progressive `1536px → full-res` crossfade, and off-thread `BitmapRegionDecoder` tiling for `>4096px` photos.

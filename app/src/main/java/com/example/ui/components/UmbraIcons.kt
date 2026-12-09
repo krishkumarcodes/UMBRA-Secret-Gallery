@@ -113,5 +113,6 @@ object UmbraIcons {
     @DrawableRes val CornersOut = R.drawable.ic_ph_corners_out
     @DrawableRes val CornersIn = R.drawable.ic_ph_corners_in
     @DrawableRes val Vibrate = R.drawable.ic_ph_vibrate
+    @DrawableRes val Tag = R.drawable.ic_ph_tag
     @DrawableRes val TagDuotone = R.drawable.ic_ph_tag_duotone
 }
