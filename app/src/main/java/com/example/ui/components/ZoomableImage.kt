@@ -52,6 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Size as CoilSize
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
 import com.example.data.security.CryptoManager
@@ -166,7 +169,7 @@ fun ZoomableImage(
         label = "view_rotation"
     )
 
-    // Progressive sharpness: 250ms settle or scale > 1.3x loads full resolution
+    // Progressive sharpness: 35ms settle or scale > 1.25x loads native original resolution immediately
     var settledReady by remember(item.id) { mutableStateOf(!deferFullResUntilSettledOrZoomed) }
     LaunchedEffect(item.id, isSettled, deferFullResUntilSettledOrZoomed) {
         if (!deferFullResUntilSettledOrZoomed) {
@@ -174,13 +177,13 @@ fun ZoomableImage(
             return@LaunchedEffect
         }
         if (isSettled) {
-            delay(250L)
+            delay(35L)
             settledReady = true
         } else {
             settledReady = false
         }
     }
-    val loadFullRes = !deferFullResUntilSettledOrZoomed || settledReady || state.scale > 1.3f
+    val loadFullRes = !deferFullResUntilSettledOrZoomed || settledReady || state.scale > 1.25f
 
     // Oversized image tiled decoding support (>4096px non-GIF images)
     val isOversizedStaticImage = remember(item.id, item.width, item.height, item.extension, item.type) {
@@ -238,9 +241,9 @@ fun ZoomableImage(
             val rawH = opts.outHeight
             if (rawW <= 0 || rawH <= 0) return@withContext
 
-            // Base sampled bitmap <= 2048px
+            // Base sampled bitmap <= 3072px in full 32-bit ARGB_8888
             var sample = 1
-            while ((rawW / sample) > 2048 || (rawH / sample) > 2048) {
+            while ((rawW / sample) > 3072 || (rawH / sample) > 3072) {
                 sample *= 2
             }
             val baseOpts = BitmapFactory.Options().apply {
@@ -416,7 +419,7 @@ fun ZoomableImage(
                 val rawRect = mapDisplayedUvToRawRect(u0, v0, u1, v1, rawW, rawH, regionExifOrientation)
                 if (rawRect.width() <= 2 || rawRect.height() <= 2) return@withContext null
                 var sample = 1
-                while ((rawRect.width() / sample) > 1440 || (rawRect.height() / sample) > 1440) {
+                while ((rawRect.width() / sample) > 2560 || (rawRect.height() / sample) > 2560) {
                     sample *= 2
                 }
                 val decOpts = BitmapFactory.Options().apply {
@@ -764,11 +767,11 @@ fun ZoomableImage(
                         )
                     }
                     val tile = largeTile
-                    if (tile != null && state.scale > 1.35f) {
+                    if (tile != null && state.scale > 1.25f) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val drawFit = min(size.width / dispW, size.height / dispH)
-                            val imgW = if (rotatedSideSwap) dispH * drawFit else dispW * drawFit
-                            val imgH = if (rotatedSideSwap) dispW * drawFit else dispH * drawFit
+                            val drawFit = min(size.width / rawImgW, size.height / rawImgH)
+                            val imgW = rawImgW * drawFit
+                            val imgH = rawImgH * drawFit
                             val left = (size.width - imgW) / 2f
                             val top = (size.height - imgH) / 2f
                             val dstLeft = (left + tile.u0 * imgW).roundToInt()
@@ -785,13 +788,20 @@ fun ZoomableImage(
                         }
                     }
                 } else if (loadFullRes) {
-                    val fullPainter = rememberAsyncImagePainter(
-                        model = VaultMediaKey(item = item, version = thumbVersion)
-                    )
+                    val fullRequest = remember(item.uuid, thumbVersion) {
+                        ImageRequest.Builder(context)
+                            .data(VaultMediaKey(item = item, version = thumbVersion))
+                            .size(CoilSize.ORIGINAL)
+                            .precision(Precision.EXACT)
+                            .bitmapConfig(Bitmap.Config.ARGB_8888)
+                            .allowHardware(true)
+                            .build()
+                    }
+                    val fullPainter = rememberAsyncImagePainter(model = fullRequest)
                     val fullReady = fullPainter.state is AsyncImagePainter.State.Success
                     val fullAlpha by animateFloatAsState(
                         targetValue = if (fullReady) 1f else 0f,
-                        animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 100),
+                        animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 90),
                         label = "full_res_alpha"
                     )
                     Image(

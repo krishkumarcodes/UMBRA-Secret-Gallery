@@ -70,6 +70,7 @@ import com.example.ui.components.UmbraGridPeekHost
 import com.example.ui.components.UmbraIcons
 import com.example.ui.components.gridPeekGesture
 import com.example.ui.components.rememberGridPeekState
+import com.example.ui.components.umbraGridInteractive
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.UmbraColors
 import com.example.ui.theme.UmbraTextStyles
@@ -93,6 +94,7 @@ fun TrashScreen(
     val peekState = rememberGridPeekState()
     val gridState = rememberLazyGridState()
     val orderedIds = remember(trashedItems) { trashedItems.map { it.id } }
+    val itemsById = remember(trashedItems) { trashedItems.associateBy { it.id } }
 
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
@@ -146,7 +148,7 @@ fun TrashScreen(
             CollectionHeader(
                 title = if (selectionMode) "${selectedIds.size} selected" else "Trash",
                 subtitle = if (selectionMode) {
-                    "Tap items to select or restore"
+                    "Tap or drag across items to select"
                 } else {
                     "${FormatUtils.formatCount(trashedItems.size)} items · deleted forever after 30 days"
                 },
@@ -282,7 +284,24 @@ fun TrashScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = gridBottomPad),
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .umbraGridInteractive(
+                            gridState = gridState,
+                            orderedIds = orderedIds,
+                            itemsById = itemsById,
+                            peekEnabled = previewOnLongPress,
+                            selectionMode = selectionMode,
+                            selectedIds = selectedIds,
+                            peekState = peekState,
+                            onTapItem = { item ->
+                                if (selectionMode) toggleSelect(item.id)
+                                else onOpenMedia(item, orderedIds)
+                            },
+                            onOpenViewer = { onOpenMedia(it, orderedIds) },
+                            onSelectionModeChange = { selectionMode = it },
+                            onSelectedIdsChange = { selectedIds = it }
+                        )
                 ) {
                     items(trashedItems, key = { it.id }, contentType = { "trash_item" }) { item ->
                         val daysLeft = FormatUtils.trashDaysRemaining(item.trashedAt)
@@ -296,22 +315,6 @@ fun TrashScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
-                                .gridPeekGesture(
-                                    item = item,
-                                    peekEnabled = previewOnLongPress,
-                                    selectionMode = selectionMode,
-                                    peekState = peekState,
-                                    onTap = {
-                                        if (selectionMode) toggleSelect(item.id)
-                                        else onOpenMedia(item, orderedIds)
-                                    },
-                                    onOpenViewer = { onOpenMedia(it, orderedIds) },
-                                    onSelectionLongPress = {
-                                        haptics.bump()
-                                        selectionMode = true
-                                        selectedIds = selectedIds + item.id
-                                    }
-                                )
                         )
                     }
                 }

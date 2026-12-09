@@ -74,13 +74,16 @@ class VaultStorageManager(private val context: Context) {
     }
 
     fun tierThumbFile(uuid: String, tierPx: Int, encrypted: Boolean): File {
-        return File(thumbsDir, if (encrypted) "${uuid}_t${tierPx}.thm.enc" else "${uuid}_t${tierPx}.webp")
+        return File(
+            thumbsDir,
+            if (encrypted) "${uuid}_${THUMB_SCHEMA}_t${tierPx}.thm.enc" else "${uuid}_${THUMB_SCHEMA}_t${tierPx}.webp"
+        )
     }
 
     fun existingTierThumbFile(uuid: String, tierPx: Int): Pair<File, Boolean>? {
-        val plain = File(thumbsDir, "${uuid}_t${tierPx}.webp")
+        val plain = File(thumbsDir, "${uuid}_${THUMB_SCHEMA}_t${tierPx}.webp")
         if (plain.exists() && plain.length() > 0L) return plain to false
-        val enc = File(thumbsDir, "${uuid}_t${tierPx}.thm.enc")
+        val enc = File(thumbsDir, "${uuid}_${THUMB_SCHEMA}_t${tierPx}.thm.enc")
         if (enc.exists() && enc.length() > 0L) return enc to true
         return null
     }
@@ -89,7 +92,13 @@ class VaultStorageManager(private val context: Context) {
         for (tier in THUMB_TIERS.filter { it <= upToTierPx }.sortedDescending()) {
             existingTierThumbFile(uuid, tier)?.let { return it }
         }
-        // Fallback to legacy v0.2 thumbnail files if present
+        // Fallback to legacy v0.2–v0.5.2 thumbnail files if present
+        for (tier in THUMB_TIERS.filter { it <= upToTierPx }.sortedDescending()) {
+            val legPlain = File(thumbsDir, "${uuid}_t${tier}.webp")
+            if (legPlain.exists() && legPlain.length() > 0L) return legPlain to false
+            val legEnc = File(thumbsDir, "${uuid}_t${tier}.thm.enc")
+            if (legEnc.exists() && legEnc.length() > 0L) return legEnc to true
+        }
         val legacyPlain = File(thumbsDir, "$uuid.jpg")
         if (legacyPlain.exists() && legacyPlain.length() > 0L) return legacyPlain to false
         val legacyEnc = File(thumbsDir, "$uuid.thm.enc")
@@ -117,6 +126,8 @@ class VaultStorageManager(private val context: Context) {
 
     fun deleteThumbTiers(uuid: String) {
         for (tier in THUMB_TIERS) {
+            File(thumbsDir, "${uuid}_${THUMB_SCHEMA}_t${tier}.webp").delete()
+            File(thumbsDir, "${uuid}_${THUMB_SCHEMA}_t${tier}.thm.enc").delete()
             File(thumbsDir, "${uuid}_t${tier}.webp").delete()
             File(thumbsDir, "${uuid}_t${tier}.thm.enc").delete()
         }
@@ -401,7 +412,7 @@ class VaultStorageManager(private val context: Context) {
             @Suppress("DEPRECATION")
             Bitmap.CompressFormat.WEBP
         }
-        val clampedQuality = quality.coerceIn(55, 95)
+        val clampedQuality = quality.coerceIn(75, 96)
 
         if (encryptThumb) {
             val baos = ByteArrayOutputStream()
@@ -637,6 +648,7 @@ class VaultStorageManager(private val context: Context) {
     }
 
     companion object {
+        const val THUMB_SCHEMA = "q92"
         val THUMB_TIERS = listOf(160, 384, 768, 1536)
         val RAW_EXTENSIONS = setOf("dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef")
         val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff", "ico", "svg", "jxl")

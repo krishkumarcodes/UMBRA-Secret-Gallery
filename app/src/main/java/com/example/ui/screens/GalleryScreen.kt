@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -92,8 +91,8 @@ import com.example.ui.components.PhIcon
 import com.example.ui.components.UmbraGridPeekHost
 import com.example.ui.components.UmbraIcons
 import com.example.ui.components.UmbraMenuItem
-import com.example.ui.components.gridPeekGesture
 import com.example.ui.components.rememberGridPeekState
+import com.example.ui.components.umbraGridInteractive
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.SoraFontFamily
 import com.example.ui.theme.UmbraTextStyles
@@ -193,6 +192,13 @@ fun GalleryScreen(
         }
     }
     val orderedIds = remember(sortedMedia) { sortedMedia.map { it.id } }
+    val snapItems = lazyPagingItems?.itemSnapshotList?.items
+    val itemsById = remember(sortedMedia, snapItems) {
+        val map = HashMap<Long, MediaItem>(sortedMedia.size + (snapItems?.size ?: 0))
+        sortedMedia.forEach { map[it.id] = it }
+        snapItems?.forEach { map[it.id] = it }
+        map
+    }
 
     val displayCount = totalItemCountOverride ?: if (lazyPagingItems != null) {
         maxOf(lazyPagingItems.itemCount, sortedMedia.size)
@@ -258,7 +264,13 @@ fun GalleryScreen(
         }
     }
     LaunchedEffect(scrollDir, selectionMode) {
-        if (selectionMode) onScrollDirectionChange(false) else scrollDir?.let(onScrollDirectionChange)
+        if (selectionMode) onScrollDirectionChange(false)
+        else onScrollDirectionChange(scrollDir ?: true)
+    }
+
+    BackHandler(enabled = selectionMode && !showMoveSheet) {
+        selectionMode = false
+        selectedIds = emptySet()
     }
 
     val pinchState = rememberTransformableState { zoomChange, _, _ ->
@@ -352,7 +364,24 @@ fun GalleryScreen(
                             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = bottomClearance),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalItemSpacing = 6.dp,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .umbraGridInteractive(
+                                    staggeredGridState = staggeredState,
+                                    orderedIds = orderedIds,
+                                    itemsById = itemsById,
+                                    peekEnabled = previewOnLongPress,
+                                    selectionMode = selectionMode,
+                                    selectedIds = selectedIds,
+                                    peekState = peekState,
+                                    onTapItem = { item ->
+                                        if (selectionMode) toggleSelect(item.id)
+                                        else onOpenMedia(item, orderedIds)
+                                    },
+                                    onOpenViewer = { onOpenMedia(it, orderedIds) },
+                                    onSelectionModeChange = { selectionMode = it },
+                                    onSelectedIdsChange = { selectedIds = it }
+                                )
                         ) {
                             if (lazyPagingItems != null) {
                                 items(
@@ -374,17 +403,6 @@ fun GalleryScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .aspectRatio(aspect)
-                                            .gridPeekGesture(
-                                                item = item,
-                                                peekEnabled = previewOnLongPress,
-                                                selectionMode = selectionMode,
-                                                peekState = peekState,
-                                                onTap = {
-                                                    if (selectionMode) toggleSelect(item.id)
-                                                    else onOpenMedia(item, orderedIds)
-                                                },
-                                                onOpenViewer = { onOpenMedia(it, orderedIds) }
-                                            )
                                     )
                                 }
                             } else {
@@ -402,17 +420,6 @@ fun GalleryScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .aspectRatio(aspect)
-                                            .gridPeekGesture(
-                                                item = item,
-                                                peekEnabled = previewOnLongPress,
-                                                selectionMode = selectionMode,
-                                                peekState = peekState,
-                                                onTap = {
-                                                    if (selectionMode) toggleSelect(item.id)
-                                                    else onOpenMedia(item, orderedIds)
-                                                },
-                                                onOpenViewer = { onOpenMedia(it, orderedIds) }
-                                            )
                                     )
                                 }
                             }
@@ -420,6 +427,9 @@ fun GalleryScreen(
                     }
 
                     GridViewMode.TIMELINE -> {
+                        val timelineOrderedIds = remember(timelineGrouped) {
+                            timelineGrouped.values.flatten().map { it.id }
+                        }
                         val timelineRanges = remember(timelineGrouped) {
                             var cursor = 0
                             timelineGrouped.entries.map { (label, groupItems) ->
@@ -444,10 +454,27 @@ fun GalleryScreen(
                                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = bottomClearance),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .umbraGridInteractive(
+                                        gridState = gridState,
+                                        orderedIds = timelineOrderedIds,
+                                        itemsById = itemsById,
+                                        peekEnabled = previewOnLongPress,
+                                        selectionMode = selectionMode,
+                                        selectedIds = selectedIds,
+                                        peekState = peekState,
+                                        onTapItem = { item ->
+                                            if (selectionMode) toggleSelect(item.id)
+                                            else onOpenMedia(item, timelineOrderedIds)
+                                        },
+                                        onOpenViewer = { onOpenMedia(it, timelineOrderedIds) },
+                                        onSelectionModeChange = { selectionMode = it },
+                                        onSelectedIdsChange = { selectedIds = it }
+                                    )
                             ) {
                                 timelineGrouped.forEach { (dateLabel, groupItems) ->
-                                    item(span = { GridItemSpan(3) }) {
+                                    item(key = "hdr_$dateLabel", span = { GridItemSpan(3) }) {
                                         TimelineDateHeaderRow(
                                             dateLabel = dateLabel,
                                             count = groupItems.size,
@@ -464,17 +491,6 @@ fun GalleryScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .aspectRatio(1f)
-                                                .gridPeekGesture(
-                                                    item = item,
-                                                    peekEnabled = previewOnLongPress,
-                                                    selectionMode = selectionMode,
-                                                    peekState = peekState,
-                                                    onTap = {
-                                                        if (selectionMode) toggleSelect(item.id)
-                                                        else onOpenMedia(item, orderedIds)
-                                                    },
-                                                    onOpenViewer = { onOpenMedia(it, orderedIds) }
-                                                )
                                         )
                                     }
                                 }
@@ -500,17 +516,6 @@ fun GalleryScreen(
 
                     else -> {
                         val cols = pinchColumns.coerceIn(2, 6)
-                        var dragSelectInitial by remember { mutableStateOf<Set<Long>>(emptySet()) }
-                        var dragAnchorIdx by remember { mutableIntStateOf(-1) }
-
-                        fun findGridIndexAt(x: Float, y: Float): Int? {
-                            val hit = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
-                                x >= info.offset.x && x <= info.offset.x + info.size.width &&
-                                    y >= info.offset.y && y <= info.offset.y + info.size.height
-                            }
-                            return hit?.index
-                        }
-
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(cols),
@@ -519,47 +524,21 @@ fun GalleryScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(
-                                    if (selectionMode) {
-                                        Modifier.pointerInput(lazyPagingItems?.itemCount, sortedMedia.size, true) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = { offset ->
-                                                    val startIdx = findGridIndexAt(offset.x, offset.y)
-                                                        ?: return@detectDragGesturesAfterLongPress
-                                                    val startItem = if (lazyPagingItems != null) {
-                                                        if (startIdx in 0 until lazyPagingItems.itemCount) lazyPagingItems.peek(startIdx) else null
-                                                    } else {
-                                                        sortedMedia.getOrNull(startIdx)
-                                                    }
-                                                    if (startItem != null) {
-                                                        haptics.bump()
-                                                        dragAnchorIdx = startIdx
-                                                        dragSelectInitial = selectedIds + startItem.id
-                                                        selectedIds = dragSelectInitial
-                                                    }
-                                                },
-                                                onDrag = { change, _ ->
-                                                    val curIdx = findGridIndexAt(change.position.x, change.position.y)
-                                                    if (curIdx != null && dragAnchorIdx >= 0) {
-                                                        val lo = minOf(dragAnchorIdx, curIdx)
-                                                        val hi = maxOf(dragAnchorIdx, curIdx)
-                                                        val rangeIds = mutableSetOf<Long>()
-                                                        for (i in lo..hi) {
-                                                            val it = if (lazyPagingItems != null) {
-                                                                if (i in 0 until lazyPagingItems.itemCount) lazyPagingItems.peek(i) else null
-                                                            } else sortedMedia.getOrNull(i)
-                                                            if (it != null) rangeIds.add(it.id)
-                                                        }
-                                                        selectedIds = dragSelectInitial + rangeIds
-                                                    }
-                                                },
-                                                onDragEnd = { dragAnchorIdx = -1 },
-                                                onDragCancel = { dragAnchorIdx = -1 }
-                                            )
-                                        }
-                                    } else {
-                                        Modifier
-                                    }
+                                .umbraGridInteractive(
+                                    gridState = gridState,
+                                    orderedIds = orderedIds,
+                                    itemsById = itemsById,
+                                    peekEnabled = previewOnLongPress,
+                                    selectionMode = selectionMode,
+                                    selectedIds = selectedIds,
+                                    peekState = peekState,
+                                    onTapItem = { item ->
+                                        if (selectionMode) toggleSelect(item.id)
+                                        else onOpenMedia(item, orderedIds)
+                                    },
+                                    onOpenViewer = { onOpenMedia(it, orderedIds) },
+                                    onSelectionModeChange = { selectionMode = it },
+                                    onSelectedIdsChange = { selectedIds = it }
                                 )
                         ) {
                             if (lazyPagingItems != null) {
@@ -578,17 +557,6 @@ fun GalleryScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .aspectRatio(1f)
-                                            .gridPeekGesture(
-                                                item = item,
-                                                peekEnabled = previewOnLongPress,
-                                                selectionMode = selectionMode,
-                                                peekState = peekState,
-                                                onTap = {
-                                                    if (selectionMode) toggleSelect(item.id)
-                                                    else onOpenMedia(item, orderedIds)
-                                                },
-                                                onOpenViewer = { onOpenMedia(it, orderedIds) }
-                                            )
                                     )
                                 }
                             } else {
@@ -602,17 +570,6 @@ fun GalleryScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .aspectRatio(1f)
-                                            .gridPeekGesture(
-                                                item = item,
-                                                peekEnabled = previewOnLongPress,
-                                                selectionMode = selectionMode,
-                                                peekState = peekState,
-                                                onTap = {
-                                                    if (selectionMode) toggleSelect(item.id)
-                                                    else onOpenMedia(item, orderedIds)
-                                                },
-                                                onOpenViewer = { onOpenMedia(it, orderedIds) }
-                                            )
                                     )
                                 }
                             }
@@ -1018,8 +975,11 @@ private fun GalleryTopControls(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (title == "Gallery") "All media · ${FormatUtils.formatCount(count)} items"
-                else "${FormatUtils.formatCount(count)} items",
+                text = when {
+                    selectionMode -> "Tap or drag across items to select"
+                    title == "Gallery" -> "All media · ${FormatUtils.formatCount(count)} items"
+                    else -> "${FormatUtils.formatCount(count)} items"
+                },
                 style = UmbraTextStyles.NumeralsTabularM,
                 color = theme.textSecondary,
                 maxLines = 1,

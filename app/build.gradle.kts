@@ -13,9 +13,9 @@ android {
     applicationId = "com.aistudio.umbravault.xkqmv"
     minSdk = 26
     targetSdk = 36
-    versionCode = 8
-    versionName = "0.5.2"
-    buildConfigField("String", "BUILD_TAG", "\"build8\"")
+    versionCode = 9
+    versionName = "0.5.3"
+    buildConfigField("String", "BUILD_TAG", "\"build9\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

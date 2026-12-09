@@ -840,7 +840,17 @@ fun VaultAndSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "v0.5.0 (${BuildConfig.BUILD_TAG})\n" +
+                    text = "v0.5.3 (${BuildConfig.BUILD_TAG})\n" +
+                        "• Hold-and-drag range selection across Gallery (Grid, Masonry, Timeline), Album detail, Search & Trash with automatic edge scrolling — seamlessly coexists with Hold-to-Peek\n" +
+                        "• Native original-quality photo rendering (Coil ORIGINAL + ARGB_8888, up to 3072px base & 2560px zoomed tiles) and >=90–92% high-resolution grid/peek thumbnails\n" +
+                        "• Redesigned tabbed darkroom Photo Editor (Adjust, Filters with live previews, Crop) with unclipped padded crop handles & aspect-locked dragging\n" +
+                        "• Enhanced Timeline Dial slider (32-bar progress strip & grab handle on all screen sizes, 48dp step buttons, 768px preview bubble) and unclipped UmbraSlider",
+                    style = UmbraTextStyles.BodyM,
+                    color = theme.textPrimary
+                )
+                HorizontalDivider(color = theme.hairline)
+                Text(
+                    text = "v0.5.0 (build6)\n" +
                         "• Rebuilt HorizontalPager photo & video viewer with 16dp gap, depth scale, edge rubber-band & neighbor preloading\n" +
                         "• Rebuilt ZoomableImage (centroid pinch 1×–8×, clamped pan + fling, double-tap Fill/2.5×, tiled >4096px decoding, zoom-edge pager handoff)\n" +
                         "• Precision Dial slider with Sora preview bubble, adaptive speed & 25ms haptic ticks\n" +
@@ -848,7 +858,7 @@ fun VaultAndSettingsScreen(
                         "• Single shared Media3 ExoPlayer with custom seekbar, ±10s double-tap skip & inline error export\n" +
                         "• Long-press peek preview in all grids, two-photo Compare mode (Side-by-side & Reveal slider), custom UmbraSwitch/UmbraSlider & Viewer settings",
                     style = UmbraTextStyles.BodyM,
-                    color = theme.textPrimary
+                    color = theme.textSecondary
                 )
                 HorizontalDivider(color = theme.hairline)
                 Text(
@@ -1273,7 +1283,7 @@ private fun StorageSettingsPage(
                 GroupedSwitchRow(
                     title = "Auto thumbnail quality",
                     subtitle = if (settings.autoThumbnailQuality) {
-                        "Adaptive WebP tiers (160 / 384 / 768 / 1536px)"
+                        "Adaptive 92% WebP tiers (160 / 384 / 768 / 1536px)"
                     } else {
                         "Manual cap: ${settings.thumbnailQualityTier.label}"
                     },

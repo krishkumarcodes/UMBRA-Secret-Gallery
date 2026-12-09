@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -74,10 +76,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.data.db.MediaItem
+import com.example.data.db.MediaType
 import com.example.data.vault.VaultThumbKey
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.SoraFontFamily
@@ -330,7 +336,7 @@ fun DialSliderBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (isCompact) 64.dp else 100.dp)
+            .height(if (isCompact) 84.dp else 104.dp)
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
@@ -357,130 +363,130 @@ fun DialSliderBar(
             }
     ) {
         // Grab handle with generous invisible hit zone (tap OR swipe up opens Quick panel)
-        if (!isCompact) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .width(96.dp)
-                    .height(18.dp)
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = "Open quick panel"
-                    }
-                    .testTag("dial_quick_grid_btn")
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var triggered = false
-                            var dragY = 0f
-                            val dragThresholdPx = -with(density) { 10.dp.toPx() }
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    if (!triggered && abs(change.position.x - down.position.x) < tapSlopPx &&
-                                        abs(change.position.y - down.position.y) < tapSlopPx
-                                    ) {
-                                        haptics.tick()
-                                        currentOnOpenQuickGrid()
-                                    }
-                                    break
-                                }
-                                dragY += change.positionChange().y
-                                if (!triggered && dragY <= dragThresholdPx) {
-                                    triggered = true
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .width(96.dp)
+                .height(16.dp)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "Open quick panel"
+                }
+                .testTag("dial_quick_grid_btn")
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var triggered = false
+                        var dragY = 0f
+                        val dragThresholdPx = -with(density) { 10.dp.toPx() }
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (!triggered && abs(change.position.x - down.position.x) < tapSlopPx &&
+                                    abs(change.position.y - down.position.y) < tapSlopPx
+                                ) {
                                     haptics.tick()
                                     currentOnOpenQuickGrid()
-                                    change.consume()
                                 }
+                                break
+                            }
+                            dragY += change.positionChange().y
+                            if (!triggered && dragY <= dragThresholdPx) {
+                                triggered = true
+                                haptics.tick()
+                                currentOnOpenQuickGrid()
+                                change.consume()
                             }
                         }
-                    },
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 5.dp)
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(grabHandleColor)
-                )
-            }
+                    }
+                },
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 5.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(grabHandleColor)
+            )
         }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    top = if (isCompact) 4.dp else 16.dp,
-                    bottom = if (isCompact) 4.dp else 6.dp
+                    top = if (isCompact) 14.dp else 16.dp,
+                    bottom = if (isCompact) 5.dp else 7.dp
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = if (isCompact) Arrangement.Center else Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // 32-bar Overview Strip (coarse scrub / jump)
-            if (!isCompact) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(10.dp)
-                        .pointerInput(totalCount) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                settleJob?.cancel()
-                                isDragging = true
-                                currentOnScrubbingChange(true)
-                                val w = size.width.toFloat().coerceAtLeast(1f)
-                                val startIdx = ((down.position.x / w).coerceIn(0f, 1f) * (currentTotalState - 1)).roundToInt()
-                                applyDialPosition(startIdx.toFloat())
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        isDragging = false
-                                        currentOnScrubbingChange(false)
-                                        break
-                                    }
-                                    val idx = ((change.position.x / w).coerceIn(0f, 1f) * (currentTotalState - 1)).roundToInt()
-                                    applyDialPosition(idx.toFloat())
-                                    change.consume()
+            // 32-bar Segmented Progress Strip (coarse scrub / jump)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(if (isCompact) 9.dp else 12.dp)
+                    .pointerInput(totalCount) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            settleJob?.cancel()
+                            isDragging = true
+                            currentOnScrubbingChange(true)
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val startIdx = ((down.position.x / w).coerceIn(0f, 1f) * (currentTotalState - 1)).roundToInt()
+                            applyDialPosition(startIdx.toFloat())
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    isDragging = false
+                                    currentOnScrubbingChange(false)
+                                    break
                                 }
+                                val idx = ((change.position.x / w).coerceIn(0f, 1f) * (currentTotalState - 1)).roundToInt()
+                                applyDialPosition(idx.toFloat())
+                                change.consume()
                             }
                         }
-                ) {
-                    val count = 32
-                    val gapPx = 2.dp.toPx()
-                    val totalGap = gapPx * (count - 1)
-                    val barW = ((size.width - totalGap) / count).coerceAtLeast(2.dp.toPx())
-                    val barH = size.height
-                    val radius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-
-                    val curIdx = dialPos.floatValue.roundToInt().coerceIn(0, (totalCount - 1).coerceAtLeast(0))
-                    val activeBar = if (totalCount <= 1) 0 else ((curIdx.toFloat() / totalCount.toFloat()) * count).toInt().coerceIn(0, count - 1)
-
-                    for (b in 0 until count) {
-                        val color = when {
-                            b == activeBar -> EmberAccent
-                            b < activeBar -> doneBarColor
-                            else -> remainingBarColor
-                        }
-                        drawRoundRect(
-                            color = color,
-                            topLeft = Offset(b * (barW + gapPx), 0f),
-                            size = Size(barW, barH),
-                            cornerRadius = radius
-                        )
                     }
+            ) {
+                val count = 32
+                val gapPx = 2.5.dp.toPx()
+                val totalGap = gapPx * (count - 1)
+                val barW = ((size.width - totalGap) / count).coerceAtLeast(2.dp.toPx())
+                val barH = size.height
+                val radius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx())
+
+                val curIdx = dialPos.floatValue.roundToInt().coerceIn(0, (totalCount - 1).coerceAtLeast(0))
+                val activeBar = if (totalCount <= 1) 0 else ((curIdx.toFloat() / (totalCount - 1).coerceAtLeast(1).toFloat()) * (count - 1)).roundToInt().coerceIn(0, count - 1)
+
+                for (b in 0 until count) {
+                    val dist = (activeBar - b).coerceAtLeast(0)
+                    val color = when {
+                        b == activeBar -> EmberAccent
+                        b < activeBar -> {
+                            val fade = (1f - (dist * 0.015f)).coerceIn(0.65f, 1f)
+                            doneBarColor.copy(alpha = fade)
+                        }
+                        else -> remainingBarColor.copy(alpha = 0.72f)
+                    }
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(b * (barW + gapPx), 0f),
+                        size = Size(barW, barH),
+                        cornerRadius = radius
+                    )
                 }
             }
 
-            // Ruler Dial Row (56dp) with ‹ › buttons & fisheye ticks + labels
+            // Ruler Dial Row with ‹ › buttons & fisheye ticks + labels
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(horizontal = 10.dp),
+                    .height(if (isCompact) 48.dp else 56.dp)
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 DialStepButton(
@@ -495,7 +501,7 @@ fun DialSliderBar(
                     }
                 )
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(2.dp))
 
                 // Interactive Ruler Canvas with labels, fisheye ticks, gradient mask & ember center marker
                 Box(
@@ -746,7 +752,7 @@ fun DialSliderBar(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(2.dp))
 
                 DialStepButton(
                     iconRes = UmbraIcons.CaretRight,
@@ -772,7 +778,6 @@ private fun DialStepButton(
     onStep: () -> Unit
 ) {
     val theme = LocalUmbraTheme.current
-    val haptics = LocalUmbraHaptics.current
     val scope = rememberCoroutineScope()
     val currentEnabled by rememberUpdatedState(enabled)
     val currentOnStep by rememberUpdatedState(onStep)
@@ -786,7 +791,7 @@ private fun DialStepButton(
 
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(48.dp)
             .semantics {
                 role = Role.Button
                 this.contentDescription = contentDescription
@@ -854,6 +859,7 @@ fun DialPreviewBubble(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalUmbraTheme.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(if (theme.reduceMotion) 0 else 100, easing = FastOutSlowInEasing)),
@@ -862,28 +868,56 @@ fun DialPreviewBubble(
     ) {
         AppSurface(
             shape = RoundedCornerShape(22.dp),
-            tone = AppSurfaceTone.OPAQUE_SHEET
+            tone = AppSurfaceTone.OPAQUE_SHEET,
+            modifier = Modifier.widthIn(min = 196.dp, max = 280.dp)
         ) {
             Row(
                 modifier = Modifier.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Image(
-                    painter = rememberAsyncImagePainter(
-                        model = VaultThumbKey(item = item, targetTierPx = 384, version = thumbVersion)
-                    ),
-                    contentDescription = item.originalName,
-                    contentScale = ContentScale.Crop,
+                val previewReq = remember(item.id, thumbVersion, context) {
+                    ImageRequest.Builder(context)
+                        .data(VaultThumbKey(item = item, targetTierPx = 768, version = thumbVersion))
+                        .bitmapConfig(Bitmap.Config.ARGB_8888)
+                        .precision(Precision.EXACT)
+                        .crossfade(false)
+                        .build()
+                }
+                Box(
                     modifier = Modifier
                         .size(72.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(theme.surfaceRaised)
                         .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-                )
+                ) {
+                    Image(
+                        painter = rememberAsyncImagePainter(model = previewReq),
+                        contentDescription = item.originalName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (item.type == MediaType.VIDEO) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.70f))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            PhIcon(
+                                resId = UmbraIcons.Play,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(10.dp)
+                            )
+                        }
+                    }
+                }
                 Column(
-                    modifier = Modifier.padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    modifier = Modifier.padding(end = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = "${FormatUtils.formatCount(index + 1)} / ${FormatUtils.formatCount(totalCount)}",
@@ -894,10 +928,18 @@ fun DialPreviewBubble(
                         color = theme.textPrimary
                     )
                     Text(
+                        text = item.originalName,
+                        style = UmbraTextStyles.Caption,
+                        color = theme.textPrimary.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
                         text = FormatUtils.formatFullDate(item.dateTaken),
                         style = UmbraTextStyles.Caption,
                         color = theme.textSecondary,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

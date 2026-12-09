@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.3 (build9)
+- **Hold-and-Drag Multi-Select + Grid Peek:** Hold any tile (`270ms`) for a bounded high-res Peek preview (`1536px`), slide up to open the viewer, or drag sideways/downward to enter multi-select and sweep-select contiguous ranges with edge auto-scroll across Gallery (Grid, Masonry, Timeline), Album Detail, Trash, and Search. Tapping **Select** or holding inside selection mode also supports fast drag-select/deselect ranges and Android `BackHandler` exit.
+- **Original-Quality Viewer & >=92% Thumbnail/Peek Quality:** Switched full-screen `ZoomableImage` and `SlideshowOverlay` requests to `ORIGINAL` size with `ARGB_8888` decoding and higher tile caps (`3072px` base / `2560px` tiles), upgraded adaptive cached thumbnails & peek previews to `92–95%` WebP (up to `1536px`, schema `q92`), and preserved lossless PNG / quality-96 JPEG output on saved edits.
+- **Timeline Dial, Slider, Peek & Photo Editor Redesign:** Kept the 32-bar progress strip & grab handle visible on compact Timeline Dials, enlarged `DialStepButton` hit targets to `48dp`, upgraded `DialPreviewBubble` (`768px` `ARGB_8888`), eliminated slider bubble clipping across scrollable rows/dialogs (`UmbraSliderRow` inline elevated pill), enhanced Compare Reveal slider drag feedback, bounded `UmbraGridPeekHost` to portrait-safe viewport limits, and rebuilt `MediaEditorOverlay` with a tabbed darkroom dock (`Adjust`, `Filters` with live thumbnails, aspect-locked `Crop` with padded handles).
+
 ## v0.5.2 (build8)
 - **Photo Editor Cropping & EXIF Alignment Fix:** Fixed `saveEditedImage` drawing the uncropped bitmap into the cropped canvas buffer, applied EXIF orientation before transforms so rotated photos never save sideways, added error feedback if saving fails, and removed stale source files when overwriting across formats.
 - **Real Video Audio Track Switching:** Wired ExoPlayer `TrackSelectionOverride` when selecting an alternate audio stream in the video player menu.

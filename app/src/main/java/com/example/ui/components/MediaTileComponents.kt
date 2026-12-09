@@ -115,7 +115,7 @@ fun MediaThumbnailBox(
             .clip(shape)
             .background(theme.surfaceRaised, shape)
     ) {
-        val widthPx = with(density) { maxWidth.toPx().toInt().coerceAtLeast(160) }
+        val widthPx = with(density) { (maxWidth.toPx() * 1.25f).toInt().coerceAtLeast(384) }
         val targetTierPx = storage.pickTierPx(widthPx)
         val targetPainter = rememberAsyncImagePainter(
             model = VaultThumbKey(item = item, targetTierPx = targetTierPx, version = thumbVersion)

@@ -1,6 +1,7 @@
 package com.example.data.vault
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import coil.ImageLoader
@@ -71,7 +72,7 @@ data class VaultMediaKey(
 
 class VaultThumbKeyer : Keyer<VaultThumbKey> {
     override fun key(data: VaultThumbKey, options: Options): String {
-        return "thumb_${data.item.uuid}_t${data.targetTierPx}_v${data.version}_enc${data.item.encrypted}"
+        return "thumb_v2_${data.item.uuid}_t${data.targetTierPx}_v${data.version}_enc${data.item.encrypted}"
     }
 }
 
@@ -177,6 +178,8 @@ fun buildUmbraImageLoader(
     prefs: VaultPreferences
 ): ImageLoader {
     return ImageLoader.Builder(context)
+        .bitmapConfig(Bitmap.Config.ARGB_8888)
+        .allowRgb565(false)
         .memoryCache {
             MemoryCache.Builder(context)
                 .maxSizePercent(0.25)

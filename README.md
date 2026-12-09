@@ -11,7 +11,7 @@
 *An uncompromisingly private, zero-network photo & video vault for Android—crafted with Kotlin, Jetpack Compose, Obsidian & Porcelain Material 3 aesthetics, and hardware-backed encryption.*
 
 <p>
-  <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/latest"><img src="https://img.shields.io/badge/Latest%20%26%20Most%20Stable-v0.5.2%20(build8)-34C759?style=for-the-badge&labelColor=111114" alt="Latest & Most Stable Release v0.5.2" /></a>
+  <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/latest"><img src="https://img.shields.io/badge/Latest%20%26%20Most%20Stable-v0.5.3%20(build9)-34C759?style=for-the-badge&labelColor=111114" alt="Latest & Most Stable Release v0.5.3" /></a>
   <a href="#f-droid--open-source-compliance"><img src="https://img.shields.io/badge/F--Droid-Ready-1976D2?style=for-the-badge&logo=f-droid&logoColor=white&labelColor=111114" alt="F-Droid Ready" /></a>
   <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Android 8.0+" /></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white&labelColor=111114" alt="Kotlin 2.4" /></a>
@@ -167,7 +167,7 @@ flowchart LR
 ## Releases & APK Archive
 
 > [!TIP]
-> **Recommended Download — [`UMBRA v0.5.2 (build8)`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.2)** is the **latest and most stable** release. It fixes Photo Editor cropping & EXIF orientation saving, wires real Media3 audio track switching, resolves API 26–36 compatibility & Android 12+ Picture-in-Picture transitions, and clears every lint error and compiler warning—while preserving the exact same signing certificate so you can update directly over `v0.1.0–v0.5.1` without uninstalling.
+> **Recommended Download — [`UMBRA v0.5.3 (build9)`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.3)** is the **latest and most stable** release. It introduces Hold-and-Drag contiguous range multi-selection (coexisting smoothly with Hold-to-Peek across Gallery, Album Detail, Trash, and Search), upgrades opened photos & slideshows to original full-resolution `ARGB_8888` rendering with `92–95%` WebP thumbnails & peek previews, refines the Timeline Dial & unclipped sliders, and redesigns the Photo Editor into a tabbed darkroom dock—while preserving the exact same signing certificate so you can update directly over `v0.1.0–v0.5.2` without uninstalling.
 
 <div align="center">
 
@@ -175,9 +175,9 @@ flowchart LR
   <tr>
     <td align="center">
       <strong>Recommended · Latest &amp; Most Stable Release</strong><br /><br />
-      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.2"><img src="https://img.shields.io/badge/Download%20APK-UMBRA%20v0.5.2%20(Most%20Stable)-34C759?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Download UMBRA v0.5.2" /></a>
+      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.3"><img src="https://img.shields.io/badge/Download%20APK-UMBRA%20v0.5.3%20(Most%20Stable)-34C759?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Download UMBRA v0.5.3" /></a>
       &nbsp;
-      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases"><img src="https://img.shields.io/badge/All%20GitHub%20Releases-v0.1.0%20--%20v0.5.2-F4F4F6?style=for-the-badge&logo=github&logoColor=111114&labelColor=18181C" alt="All GitHub Releases" /></a>
+      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases"><img src="https://img.shields.io/badge/All%20GitHub%20Releases-v0.1.0%20--%20v0.5.3-F4F4F6?style=for-the-badge&logo=github&logoColor=111114&labelColor=18181C" alt="All GitHub Releases" /></a>
     </td>
   </tr>
 </table>
@@ -188,7 +188,8 @@ All versioned APKs are available on [GitHub Releases](https://github.com/krishku
 
 | Version | Status | Build | Highlights | Download |
 | :--- | :--- | :--- | :--- | :--- |
-| **[`v0.5.2`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.2)** | **Latest · Most Stable** | `build8` | Fixed Photo Editor crop sampling & EXIF orientation handling, wired real Media3 audio track selection, fixed API 26 display cutout & restricted EXIF lint errors, added Android 12+ PiP params, and verified 0 lint errors / 0 warnings | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.2/UMBRA-v0.5.2-build8.apk) • [Repo APK](APK/UMBRA-v0.5.2-build8.apk) |
+| **[`v0.5.3`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.3)** | **Latest · Most Stable** | `build9` | Hold-and-Drag range multi-select coexisting with Hold-to-Peek across Gallery, Albums, Trash & Search; original-resolution `ARGB_8888` viewer & `92–95%` WebP thumbnails/peek; enhanced Timeline Dial, unclipped `UmbraSlider`, bounded Peek card & tabbed darkroom Photo Editor | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.3/UMBRA-v0.5.3-build9.apk) • [Repo APK](APK/UMBRA-v0.5.3-build9.apk) |
+| **[`v0.5.2`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.2)** | Archived | `build8` | Fixed Photo Editor crop sampling & EXIF orientation handling, wired real Media3 audio track selection, fixed API 26 display cutout & restricted EXIF lint errors, added Android 12+ PiP params, and verified 0 lint errors / 0 warnings | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.2/UMBRA-v0.5.2-build8.apk) • [Repo APK](APK/UMBRA-v0.5.2-build8.apk) |
 | **[`v0.5.1`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.1)** | Archived | `build7` | Redesigned **Timeline Dial** (32-bar overview strip, fisheye ruler, ember center needle, month labels, grab handle) and **Circular Action Dock** (64dp capsule with 5 circular action buttons + separate round red Delete button), plus full collection viewer and compare mode | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.1/UMBRA-v0.5.1-build7.apk) • [Repo APK](APK/UMBRA-v0.5.1-build7.apk) |
 | **[`v0.5.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.0)** | Archived | `build6` | Full-collection `HorizontalPager` viewer, centroid `ZoomableImage`, dial slider, Quick panel, and shared ExoPlayer | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.0/UMBRA-v0.5.0-build6.apk) • [Repo APK](APK/UMBRA-v0.5.0-build6.apk) |
 | **[`v0.4.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.4.0)** | Archived | `build5` | True edge-to-edge full-screen, root `OverlayHost` (zero bottom cropping), redesigned viewer dock, complete EXIF/details sheet with GPS removal, Trash redesign + daily auto-purge, uniform 48dp menus, matching adaptive icon, Sora numerals, Room indexes & Baseline Profile | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.4.0/UMBRA-v0.4.0-build5.apk) • [Repo APK](APK/UMBRA-v0.4.0-build5.apk) |
@@ -197,7 +198,7 @@ All versioned APKs are available on [GitHub Releases](https://github.com/krishku
 | **[`v0.1.1`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.1.1)** | Archived | `build2` | Added **Allow / Block In-App Screenshots** (`FLAG_SECURE`) toggle in Vault Security Settings, Bento Home tile, and Media Viewer menu | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.1.1/UMBRA-v0.1.1-build2.apk) • [Repo APK](APK/UMBRA-v0.1.1-build2.apk) |
 | **[`v0.1.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.1.0)** | Archived | `build1` | Initial release with private vault storage, PIN lock, AES-256-GCM encryption, Bento Home, Albums carousel & collage, Photo Editor, and Media3 player | [GitHub Release](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.1.0/UMBRA-v0.1.0-build1.apk) • [Repo APK](APK/UMBRA-v0.1.0-build1.apk) |
 
-> See [`CHANGELOG.md`](CHANGELOG.md) for the complete version-by-version changelog. Older releases are kept for transparency and testing—**always install `v0.5.2` for daily use.**
+> See [`CHANGELOG.md`](CHANGELOG.md) for the complete version-by-version changelog. Older releases are kept for transparency and testing—**always install `v0.5.3` for daily use.**
 
 ---
 
@@ -209,18 +210,18 @@ UMBRA is structured to meet F-Droid's FOSS and reproducible-build guidelines:
 - **100% FOSS Dependencies:** Zero proprietary libraries, Google Play Services, Firebase, or closed-source SDKs in [`gradle/libs.versions.toml`](gradle/libs.versions.toml) and [`app/build.gradle.kts`](app/build.gradle.kts).
 - **Reproducible Build Flags:** `dependenciesInfo { includeInApk = false }` omits Google Play dependency metadata blocks from release APKs.
 - **No Anti-Features:** Zero network permissions, zero ads, zero tracking, zero non-free assets.
-- **Fastlane Store Metadata Included:** Complete listing text, descriptions, changelogs (`5.txt`, `6.txt`, `7.txt` & `8.txt`), icon, and phone screenshots under [`fastlane/metadata/android/en-US/`](fastlane/metadata/android/en-US/).
+- **Fastlane Store Metadata Included:** Complete listing text, descriptions, changelogs (`5.txt`–`9.txt`), icon, and phone screenshots under [`fastlane/metadata/android/en-US/`](fastlane/metadata/android/en-US/).
 
 <details>
 <summary><strong>Verify APK permissions &amp; authentic signing certificate</strong></summary>
 
 ```bash
 # 1. Confirm zero network or broad storage permissions
-aapt2 dump permissions APK/UMBRA-v0.5.2-build8.apk
+aapt2 dump permissions APK/UMBRA-v0.5.3-build9.apk
 # Confirms android.permission.INTERNET, ACCESS_NETWORK_STATE, READ_MEDIA_*, and READ_EXTERNAL_STORAGE are absent
 
-# 2. Verify consistent developer signing certificate across v0.1.0 -> v0.5.2 (in-place upgrades)
-apksigner verify --print-certs APK/UMBRA-v0.5.2-build8.apk
+# 2. Verify consistent developer signing certificate across v0.1.0 -> v0.5.3 (in-place upgrades)
+apksigner verify --print-certs APK/UMBRA-v0.5.3-build9.apk
 # Expected SHA-256 digest: b33d2e4906a67cb208e898963eba81522cd2cfb1a32a5842d0d760e0d872337d
 ```
 
@@ -243,11 +244,11 @@ apksigner verify --print-certs APK/UMBRA-v0.5.2-build8.apk
 
 ```text
 UMBRA-Secret-Gallery/
-├── APK/                                    # Versioned release APKs (v0.1.0 – v0.5.2)
+├── APK/                                    # Versioned release APKs (v0.1.0 – v0.5.3)
 ├── docs/
 │   ├── assets/                             # App icon asset
 │   └── screenshots/                        # 16 chronological app screenshots (01 – 16)
-├── fastlane/metadata/android/en-US/        # F-Droid store listing, changelogs (5.txt–8.txt) & screenshots
+├── fastlane/metadata/android/en-US/        # F-Droid store listing, changelogs (5.txt–9.txt) & screenshots
 ├── app/
 │   ├── build.gradle.kts                    # Android config, R8 minification & resource shrinking
 │   ├── proguard-rules.pro                  # ProGuard/R8 rules for Room, WorkManager & Exif

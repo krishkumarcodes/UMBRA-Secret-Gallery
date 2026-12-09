@@ -95,6 +95,7 @@ import com.example.ui.components.UmbraGridPeekHost
 import com.example.ui.components.UmbraIcons
 import com.example.ui.components.gridPeekGesture
 import com.example.ui.components.rememberGridPeekState
+import com.example.ui.components.umbraGridInteractive
 import com.example.ui.theme.InstrumentSerifFamily
 import com.example.ui.theme.InterTightFontFamily
 import com.example.ui.theme.LocalUmbraTheme
@@ -162,7 +163,6 @@ fun SearchScreen(
     onSetFavorites: (List<Long>, Boolean) -> Unit = { _, _ -> },
     onShareItems: (List<MediaItem>) -> Unit = {}
 ) {
-    BackHandler { onBack() }
     val theme = LocalUmbraTheme.current
     val haptics = LocalUmbraHaptics.current
     val peekState = rememberGridPeekState()
@@ -182,6 +182,15 @@ fun SearchScreen(
     var quickAddTarget by remember { mutableStateOf<MediaItem?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+
+    BackHandler {
+        if (selectionMode) {
+            selectionMode = false
+            selectedIds = emptySet()
+        } else {
+            onBack()
+        }
+    }
 
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
@@ -250,6 +259,7 @@ fun SearchScreen(
     }
 
     val orderedResultIds = remember(results) { results.map { it.id } }
+    val resultById = remember(results) { results.associateBy { it.id } }
 
     LaunchedEffect(scrollToNonce) {
         if (scrollToNonce <= 0 || scrollToMediaId == null) return@LaunchedEffect
@@ -313,6 +323,19 @@ fun SearchScreen(
                             onClick = { selectionMode = true },
                             modifier = Modifier.testTag("search_select_btn")
                         )
+                    } else if (selectionMode && results.isNotEmpty()) {
+                        AppSurface(
+                            shape = CircleShape,
+                            tone = AppSurfaceTone.RAISED,
+                            onClick = { selectedIds = orderedResultIds.toSet() }
+                        ) {
+                            Text(
+                                text = "Select all",
+                                style = UmbraTextStyles.BodyM,
+                                color = theme.textPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                     AppCircleButton(
                         iconRes = if (circleMode) UmbraIcons.SquaresFour else UmbraIcons.CirclesFour,
@@ -604,9 +627,13 @@ fun SearchScreen(
                     )
                 }
             } else {
-                // Result count header
+                // Result count / selection hint header
                 Text(
-                    text = "${results.size} ${if (results.size == 1) "result" else "results"}",
+                    text = if (selectionMode) {
+                        if (circleMode) "Tap or hold items to select" else "Tap or drag across items to select"
+                    } else {
+                        "${results.size} ${if (results.size == 1) "result" else "results"}"
+                    },
                     style = UmbraTextStyles.NumeralsTabularM,
                     color = theme.textSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
@@ -647,7 +674,11 @@ fun SearchScreen(
                                             if (query.isNotBlank()) onCommitRecentSearch(query)
                                             onOpenMedia(it, orderedResultIds)
                                         },
-                                        onQuickAdd = { quickAddTarget = pair[0] }
+                                        onQuickAdd = { quickAddTarget = pair[0] },
+                                        onEnterSelection = {
+                                            selectionMode = true
+                                            selectedIds = selectedIds + it.id
+                                        }
                                     )
                                 }
                                 if (pair.size > 1) {
@@ -671,7 +702,11 @@ fun SearchScreen(
                                                 if (query.isNotBlank()) onCommitRecentSearch(query)
                                                 onOpenMedia(it, orderedResultIds)
                                             },
-                                            onQuickAdd = { quickAddTarget = pair[1] }
+                                            onQuickAdd = { quickAddTarget = pair[1] },
+                                            onEnterSelection = {
+                                                selectionMode = true
+                                                selectedIds = selectedIds + it.id
+                                            }
                                         )
                                     }
                                 } else {
@@ -687,7 +722,30 @@ fun SearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = if (selectionMode) 96.dp else 24.dp),
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .umbraGridInteractive(
+                                gridState = gridState,
+                                orderedIds = orderedResultIds,
+                                itemsById = resultById,
+                                peekEnabled = previewOnLongPress,
+                                selectionMode = selectionMode,
+                                selectedIds = selectedIds,
+                                peekState = peekState,
+                                onTapItem = { item ->
+                                    if (selectionMode) toggleSelect(item.id)
+                                    else {
+                                        if (query.isNotBlank()) onCommitRecentSearch(query)
+                                        onOpenMedia(item, orderedResultIds)
+                                    }
+                                },
+                                onOpenViewer = {
+                                    if (query.isNotBlank()) onCommitRecentSearch(query)
+                                    onOpenMedia(it, orderedResultIds)
+                                },
+                                onSelectionModeChange = { selectionMode = it },
+                                onSelectedIdsChange = { selectedIds = it }
+                            )
                     ) {
                         items(results, key = { it.id }) { item ->
                             MediaThumbnailBox(
@@ -699,23 +757,6 @@ fun SearchScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
-                                    .gridPeekGesture(
-                                        item = item,
-                                        peekEnabled = previewOnLongPress,
-                                        selectionMode = selectionMode,
-                                        peekState = peekState,
-                                        onTap = {
-                                            if (selectionMode) toggleSelect(item.id)
-                                            else {
-                                                if (query.isNotBlank()) onCommitRecentSearch(query)
-                                                onOpenMedia(item, orderedResultIds)
-                                            }
-                                        },
-                                        onOpenViewer = {
-                                            if (query.isNotBlank()) onCommitRecentSearch(query)
-                                            onOpenMedia(it, orderedResultIds)
-                                        }
-                                    )
                             )
                         }
                     }
@@ -902,7 +943,8 @@ private fun CircularResultNode(
     thumbVersion: Int,
     onOpen: () -> Unit,
     onOpenViewer: (MediaItem) -> Unit,
-    onQuickAdd: () -> Unit
+    onQuickAdd: () -> Unit,
+    onEnterSelection: (MediaItem) -> Unit = {}
 ) {
     val theme = LocalUmbraTheme.current
     val baseName = remember(item.originalName) { item.originalName.substringBeforeLast('.') }
@@ -929,7 +971,9 @@ private fun CircularResultNode(
                         selectionMode = selectionMode,
                         peekState = peekState,
                         onTap = onOpen,
-                        onOpenViewer = onOpenViewer
+                        onOpenViewer = onOpenViewer,
+                        onEnterSelection = onEnterSelection,
+                        onSelectionLongPress = { onEnterSelection(item) }
                     )
             )
             if (!selectionMode) {

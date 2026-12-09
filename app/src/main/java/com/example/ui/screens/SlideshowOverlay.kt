@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -65,6 +66,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Size as CoilSize
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
 import com.example.data.security.CryptoManager
@@ -241,10 +245,17 @@ fun SlideshowOverlay(
                                 )
                             }
                         }
+                        val slideRequest = remember(item.id, thumbVersion, context) {
+                            ImageRequest.Builder(context)
+                                .data(VaultMediaKey(item = item, version = thumbVersion))
+                                .size(CoilSize.ORIGINAL)
+                                .precision(Precision.EXACT)
+                                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                                .crossfade(false)
+                                .build()
+                        }
                         Image(
-                            painter = rememberAsyncImagePainter(
-                                model = VaultMediaKey(item = item, version = thumbVersion)
-                            ),
+                            painter = rememberAsyncImagePainter(model = slideRequest),
                             contentDescription = item.originalName,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier

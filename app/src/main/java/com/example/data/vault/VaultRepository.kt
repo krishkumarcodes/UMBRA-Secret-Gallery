@@ -376,27 +376,36 @@ class VaultRepository(
 
         val settings = prefs.getSnapshot()
         val targetUuid = if (overwriteOriginal) item.uuid else UUID.randomUUID().toString()
-        val tempFile = File(context.cacheDir, "edit_$targetUuid.jpg")
+        val preservePng = item.extension.equals("png", ignoreCase = true)
+        val outExt = if (preservePng) "png" else "jpg"
+        val outMime = if (preservePng) "image/png" else "image/jpeg"
+        val tempFile = File(context.cacheDir, "edit_$targetUuid.$outExt")
         FileOutputStream(tempFile).use { fos ->
-            resultBmp.compress(Bitmap.CompressFormat.JPEG, 94, fos)
+            if (preservePng) {
+                resultBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            } else {
+                resultBmp.compress(Bitmap.CompressFormat.JPEG, 96, fos)
+            }
         }
         resultBmp.recycle()
 
         // Preserve EXIF tags from original source unless stripLocationOnImport is enabled
-        val tempOrigExif = if (item.encrypted) {
-            File(context.cacheDir, "exif_src_${UUID.randomUUID()}.${item.extension.ifBlank { "jpg" }}").also { tmp ->
-                runCatching { CryptoManager.decryptFileToTempFile(source, tmp) }
+        if (!preservePng) {
+            val tempOrigExif = if (item.encrypted) {
+                File(context.cacheDir, "exif_src_${UUID.randomUUID()}.${item.extension.ifBlank { "jpg" }}").also { tmp ->
+                    runCatching { CryptoManager.decryptFileToTempFile(source, tmp) }
+                }
+            } else null
+            try {
+                val exifSrcPath = (tempOrigExif ?: source).absolutePath
+                MediaMetadataInspector.copyPreserveExif(
+                    sourcePath = exifSrcPath,
+                    destPath = tempFile.absolutePath,
+                    stripGps = settings.stripLocationOnImport
+                )
+            } finally {
+                tempOrigExif?.delete()
             }
-        } else null
-        try {
-            val exifSrcPath = (tempOrigExif ?: source).absolutePath
-            MediaMetadataInspector.copyPreserveExif(
-                sourcePath = exifSrcPath,
-                destPath = tempFile.absolutePath,
-                stripGps = settings.stripLocationOnImport
-            )
-        } finally {
-            tempOrigExif?.delete()
         }
 
         val sha = storage.computeSha256(tempFile)
@@ -406,16 +415,16 @@ class VaultRepository(
         val meta = storage.processMediaFile(
             plainTempFile = tempFile,
             uuid = targetUuid,
-            mime = "image/jpeg",
+            mime = outMime,
             type = MediaType.IMAGE,
-            extension = "jpg",
+            extension = outExt,
             encryptThumb = settings.encryptFilesAtRest || settings.secureCache,
             thumbQuality = settings.effectiveThumbQuality,
             stripGps = settings.stripLocationOnImport,
             smartTagsEnabled = settings.smartTagsEnabled
         )
 
-        val destFile = storage.mediaFileByUuid(targetUuid, "jpg", settings.encryptFilesAtRest)
+        val destFile = storage.mediaFileByUuid(targetUuid, outExt, settings.encryptFilesAtRest)
         val plainSize = tempFile.length()
         if (settings.encryptFilesAtRest) {
             FileInputStream(tempFile).use { CryptoManager.encryptStreamToFile(it, destFile, plainSize) }
@@ -430,8 +439,8 @@ class VaultRepository(
 
         val updated = if (overwriteOriginal) {
             item.copy(
-                mime = "image/jpeg",
-                extension = "jpg",
+                mime = outMime,
+                extension = outExt,
                 size = plainSize,
                 width = meta.width,
                 height = meta.height,
@@ -446,9 +455,9 @@ class VaultRepository(
             val newItem = item.copy(
                 id = 0,
                 uuid = targetUuid,
-                originalName = "${baseName}_edited.jpg",
-                mime = "image/jpeg",
-                extension = "jpg",
+                originalName = "${baseName}_edited.$outExt",
+                mime = outMime,
+                extension = outExt,
                 size = plainSize,
                 width = meta.width,
                 height = meta.height,

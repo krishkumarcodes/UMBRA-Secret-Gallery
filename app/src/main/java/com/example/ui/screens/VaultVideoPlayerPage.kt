@@ -757,6 +757,7 @@ fun VaultVideoPlayerPage(
                         valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
                         bubbleText = FormatUtils.formatDuration(shownPos),
                         overPhoto = true,
+                        showTopBubble = false,
                         modifier = Modifier.weight(1f)
                     )
 

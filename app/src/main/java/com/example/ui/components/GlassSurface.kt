@@ -41,8 +41,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -740,8 +743,9 @@ fun UmbraSwitch(
 }
 
 /**
- * Unified UMBRA Slider: 4dp rounded track, crisp 20dp white thumb, and floating Sora value
- * pill above the thumb while dragging.
+ * Unified UMBRA Slider: 5dp rounded gradient track, crisp animated thumb with active drag halo,
+ * and optional floating Sora value pill above the thumb (disable [showTopBubble] inside scrollable rows
+ * where [UmbraSliderRow] elevates its inline value badge instead so nothing ever clips).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -752,15 +756,37 @@ fun UmbraSlider(
     modifier: Modifier = Modifier,
     bubbleText: String? = null,
     overPhoto: Boolean = false,
+    showTopBubble: Boolean = true,
+    onDragActiveChange: ((Boolean) -> Unit)? = null,
     onValueChangeFinished: (() -> Unit)? = null
 ) {
     val theme = LocalUmbraTheme.current
+    val haptics = LocalUmbraHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     val isDragged by interactionSource.collectIsDraggedAsState()
     val isPressed by interactionSource.collectIsPressedAsState()
-    val showBubble = (isDragged || isPressed) && !bubbleText.isNullOrBlank()
+    val active = isDragged || isPressed
+    val showBubble = showTopBubble && active && !bubbleText.isNullOrBlank()
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+
+    LaunchedEffect(active) {
+        onDragActiveChange?.invoke(active)
+        if (active) haptics.tick()
+    }
+
+    val thumbSize by animateDpAsState(
+        targetValue = if (active) 22.dp else 18.dp,
+        animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 90),
+        label = "umbra_slider_thumb"
+    )
+    val activeBrush = remember(overPhoto, theme.accent) {
+        if (overPhoto) {
+            Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White))
+        } else {
+            Brush.horizontalGradient(listOf(theme.accent.copy(alpha = 0.82f), theme.accent))
+        }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val totalW = maxWidth
@@ -772,31 +798,47 @@ fun UmbraSlider(
             interactionSource = interactionSource,
             thumb = {
                 Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .border(
-                            width = 1.dp,
-                            color = if (overPhoto || theme.isDark) Color.Black.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.14f),
-                            shape = CircleShape
+                    modifier = Modifier.size(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (active) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (overPhoto) Color.White.copy(alpha = 0.24f)
+                                    else theme.accent.copy(alpha = 0.24f)
+                                )
                         )
-                )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(thumbSize)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(
+                                width = 1.dp,
+                                color = if (overPhoto || theme.isDark) Color.Black.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.16f),
+                                shape = CircleShape
+                            )
+                    )
+                }
             },
             track = {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
+                        .height(5.dp)
                         .clip(CircleShape)
-                        .background(if (overPhoto) Color.White.copy(alpha = 0.26f) else theme.hairline)
+                        .background(if (overPhoto) Color.White.copy(alpha = 0.24f) else theme.hairline)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(fraction)
-                            .height(4.dp)
+                            .height(5.dp)
                             .clip(CircleShape)
-                            .background(if (overPhoto) Color.White else theme.accent)
+                            .background(activeBrush)
                     )
                 }
             }
@@ -809,8 +851,8 @@ fun UmbraSlider(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .offset {
-                    val usablePx = (totalW.toPx() - 20.dp.toPx()).coerceAtLeast(1f)
-                    val xCenter = (10.dp.toPx() + usablePx * fraction - 28.dp.toPx())
+                    val usablePx = (totalW.toPx() - 28.dp.toPx()).coerceAtLeast(1f)
+                    val xCenter = (14.dp.toPx() + usablePx * fraction - 28.dp.toPx())
                         .coerceIn(0f, (totalW.toPx() - 56.dp.toPx()).coerceAtLeast(0f))
                     IntOffset(xCenter.roundToInt(), (-28).dp.roundToPx())
                 }
@@ -840,8 +882,8 @@ fun UmbraSlider(
 }
 
 /**
- * Refined UMBRA Slider Row: 4dp rounded track, crisp 20dp white thumb,
- * right-aligned Sora tabular value label, and floating Sora bubble while dragging.
+ * Refined UMBRA Slider Row: 5dp rounded track, crisp halo thumb, and inline highlighted Sora
+ * tabular badge (eliminates edge clipping inside scrollable sheets/dialogs) with optional reset tap.
  */
 @Composable
 fun UmbraSliderRow(
@@ -850,9 +892,12 @@ fun UmbraSliderRow(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isModified: Boolean = false,
+    onReset: (() -> Unit)? = null
 ) {
     val theme = LocalUmbraTheme.current
+    var isActive by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -860,18 +905,54 @@ fun UmbraSliderRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, style = UmbraTextStyles.BodyM, color = theme.textPrimary)
             Text(
-                text = valueText,
-                style = UmbraTextStyles.NumeralsTabularM,
-                color = theme.textSecondary
+                text = label,
+                style = UmbraTextStyles.BodyM,
+                fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                color = theme.textPrimary
             )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            isActive -> theme.accent
+                            isModified -> theme.surfaceRaised
+                            else -> Color.Transparent
+                        }
+                    )
+                    .then(
+                        if (isModified && !isActive) {
+                            Modifier.border(1.dp, theme.hairline, CircleShape)
+                        } else Modifier
+                    )
+                    .then(
+                        if (onReset != null && isModified) {
+                            Modifier.clickable(onClick = onReset)
+                        } else Modifier
+                    )
+                    .padding(horizontal = if (isActive || isModified) 9.dp else 2.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = valueText,
+                    style = UmbraTextStyles.NumeralsTabularM,
+                    color = when {
+                        isActive -> theme.onAccent
+                        isModified -> theme.textPrimary
+                        else -> theme.textSecondary
+                    }
+                )
+            }
         }
         UmbraSlider(
             value = value,
             valueRange = valueRange,
             onValueChange = onValueChange,
-            bubbleText = valueText
+            bubbleText = valueText,
+            showTopBubble = false,
+            onDragActiveChange = { isActive = it }
         )
     }
 }
+

@@ -26,9 +26,9 @@ enum class GridViewMode { GRID_3, GRID_4, MASONRY_2, TIMELINE, CARDS }
 enum class DisguiseMode { NONE, CALCULATOR, NOTES }
 
 enum class ThumbnailQualityTier(val label: String, val webpQuality: Int, val maxTierPx: Int) {
-    LOW("Low", 68, 384),
-    MEDIUM("Medium", 80, 768),
-    HIGH("High", 90, 1536)
+    LOW("80% · 512", 80, 512),
+    MEDIUM("90% · 1024", 90, 1024),
+    HIGH("95% · 1536", 95, 1536)
 }
 
 @Immutable
@@ -75,7 +75,7 @@ data class VaultSettings(
     val skipDuplicates: Boolean = true,
     val stripLocationOnImport: Boolean = false,
     val autoThumbnailQuality: Boolean = true,
-    val thumbnailQualityTier: ThumbnailQualityTier = ThumbnailQualityTier.MEDIUM,
+    val thumbnailQualityTier: ThumbnailQualityTier = ThumbnailQualityTier.HIGH,
     // Playback
     val defaultPlaybackSpeed: Float = 1.0f,
     val resumePlayback: Boolean = true,
@@ -87,7 +87,7 @@ data class VaultSettings(
     val recentSearches: List<String> = emptyList()
 ) {
     val effectiveThumbQuality: Int
-        get() = if (autoThumbnailQuality) 80 else thumbnailQualityTier.webpQuality
+        get() = if (autoThumbnailQuality) 92 else thumbnailQualityTier.webpQuality
 
     val effectiveMaxThumbTierPx: Int
         get() = if (autoThumbnailQuality) 1536 else thumbnailQualityTier.maxTierPx
@@ -197,7 +197,7 @@ class VaultPreferences(private val context: Context) {
             autoThumbnailQuality = p[Keys.AUTO_THUMB_QUALITY] ?: true,
             thumbnailQualityTier = p[Keys.THUMB_QUALITY_TIER]?.let {
                 runCatching { ThumbnailQualityTier.valueOf(it) }.getOrNull()
-            } ?: ThumbnailQualityTier.MEDIUM,
+            } ?: ThumbnailQualityTier.HIGH,
             defaultPlaybackSpeed = p[Keys.DEFAULT_SPEED] ?: 1.0f,
             resumePlayback = p[Keys.RESUME_PLAYBACK] ?: true,
             loopVideo = p[Keys.LOOP_VIDEO] ?: false,

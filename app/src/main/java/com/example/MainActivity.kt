@@ -762,7 +762,11 @@ private fun UmbraRootApp(
                                 onAddCollageSticker = { lbl, emoji -> viewModel.addCollageSticker(alb.id, lbl, emoji) },
                                 onUpdateCollageItem = viewModel::updateCollageItem,
                                 onDeleteCollageItem = viewModel::deleteCollageItem,
-                                onExportCollage = { map -> viewModel.exportCollageAsImage(alb, collage, map) }
+                                onExportCollage = { map -> viewModel.exportCollageAsImage(alb, collage, map) },
+                                onMoveToAlbum = viewModel::moveMediaToAlbum,
+                                onSetFavorites = viewModel::setFavorites,
+                                onShareItems = ::shareMediaItems,
+                                onDeleteItems = viewModel::moveToTrash
                             )
                         } else {
                             BackHandler { destination = UmbraDestination.Tabs }

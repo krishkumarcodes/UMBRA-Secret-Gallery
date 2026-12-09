@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -307,20 +311,39 @@ fun CompareScreen(
                             .clip(revealShape)
                     )
 
+                    val chipAlphaA by animateFloatAsState(
+                        targetValue = if (splitFraction < 0.14f) 0.25f else 1f,
+                        animationSpec = tween(120),
+                        label = "chip_a_alpha"
+                    )
+                    val chipAlphaB by animateFloatAsState(
+                        targetValue = if (splitFraction > 0.86f) 0.25f else 1f,
+                        animationSpec = tween(120),
+                        label = "chip_b_alpha"
+                    )
+
                     CompareLabelChip(
                         label = "A",
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(12.dp)
+                            .graphicsLayer { alpha = chipAlphaA }
                     )
                     CompareLabelChip(
                         label = "B",
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(12.dp)
+                            .graphicsLayer { alpha = chipAlphaB }
                     )
 
-                    // Draggable divider line + 36dp circle grip handle (48dp touch width)
+                    // Draggable divider line + 36->42dp animated grip handle (48dp touch width)
+                    var isDraggingDivider by remember { mutableStateOf(false) }
+                    val gripSize by animateDpAsState(
+                        targetValue = if (isDraggingDivider) 42.dp else 36.dp,
+                        animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 100),
+                        label = "compare_grip_size"
+                    )
                     val touchHalfPx = with(density) { 24.dp.toPx() }
                     Box(
                         modifier = Modifier
@@ -328,7 +351,14 @@ fun CompareScreen(
                             .width(48.dp)
                             .fillMaxHeight()
                             .pointerInput(widthPx) {
-                                detectHorizontalDragGestures { change, dragAmount ->
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        isDraggingDivider = true
+                                        haptics.tick()
+                                    },
+                                    onDragEnd = { isDraggingDivider = false },
+                                    onDragCancel = { isDraggingDivider = false }
+                                ) { change, dragAmount ->
                                     change.consume()
                                     splitFraction = (splitFraction + dragAmount / widthPx).coerceIn(0.06f, 0.94f)
                                 }
@@ -337,13 +367,21 @@ fun CompareScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(2.dp)
+                                .width(if (isDraggingDivider) 2.5.dp else 2.dp)
                                 .fillMaxHeight()
-                                .background(Color.White.copy(alpha = 0.9f))
+                                .background(Color.White.copy(alpha = if (isDraggingDivider) 1f else 0.9f))
                         )
+                        if (isDraggingDivider) {
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.22f))
+                            )
+                        }
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(gripSize)
                                 .clip(CircleShape)
                                 .background(Color.White, CircleShape)
                                 .border(BorderStroke(1.dp, Color.Black.copy(alpha = 0.25f)), CircleShape),

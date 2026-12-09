@@ -1,0 +1,5 @@
+UMBRA v0.5.3 (build9):
+- Added Hold-and-Drag range multi-selection coexisting with Hold-to-Peek across Gallery, Albums, Trash, and Search grids (drag sideways/down from Peek or long-press while selecting to sweep-select ranges with edge auto-scroll)
+- Upgraded opened-image and slideshow rendering to full original resolution (ARGB_8888, higher tile caps) and raised adaptive thumbnail/peek WebP quality to 92-95% (up to 1536px)
+- Enhanced Timeline Dial slider (visible progress strip and grab handle on compact screens, 48dp step buttons, 768px preview bubble), unclipped UmbraSlider rows, and Compare reveal slider feedback
+- Redesigned Photo Editor into a tabbed darkroom dock (Adjust, Filters with live thumbnails, aspect-locked Crop with padded handles) plus portrait-safe Peek preview bounds
