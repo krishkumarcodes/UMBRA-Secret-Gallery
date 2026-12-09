@@ -689,7 +689,11 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.Main) {
                 onDone(saved)
             }
-            if (saved != null) showBanner(if (overwrite) "Changes saved" else "Saved edited copy")
+            if (saved != null) {
+                showBanner(if (overwrite) "Changes saved" else "Saved edited copy")
+            } else {
+                showBanner("Could not save edited photo")
+            }
         }
     }
 

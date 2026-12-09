@@ -14,7 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -164,7 +166,7 @@ class MediaMetadataInspector(
                 if (item.type == MediaType.IMAGE) {
                     runCatching {
                         val exif = ExifInterface(plainFile.absolutePath)
-                        exif.dateTimeOriginal?.let {
+                        parseExifDateTimeOriginalMillis(exif)?.let {
                             dateTakenMs = it
                             hasCaptureDate = true
                         }
@@ -380,6 +382,26 @@ class MediaMetadataInspector(
             ExifInterface.TAG_GPS_IMG_DIRECTION,
             ExifInterface.TAG_GPS_MAP_DATUM
         )
+
+        fun parseExifDateTimeOriginalMillis(exif: ExifInterface): Long? {
+            val raw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: exif.getAttribute(ExifInterface.TAG_DATETIME)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return null
+            val offsetRaw = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_DIGITIZED)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: exif.getAttribute(ExifInterface.TAG_OFFSET_TIME)?.trim()?.takeIf { it.isNotEmpty() }
+            val normalized = raw.replace('-', ':')
+            val sdf = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US)
+            if (offsetRaw != null) {
+                val tzId = if (offsetRaw.equals("Z", ignoreCase = true)) "UTC" else "GMT$offsetRaw"
+                val tz = TimeZone.getTimeZone(tzId)
+                if (tz.id == tzId || offsetRaw.equals("Z", ignoreCase = true)) {
+                    sdf.timeZone = tz
+                }
+            }
+            return runCatching { sdf.parse(normalized)?.time }.getOrNull()?.takeIf { it > 0L }
+        }
 
         fun copyPreserveExif(sourcePath: String, destPath: String, stripGps: Boolean) {
             runCatching {

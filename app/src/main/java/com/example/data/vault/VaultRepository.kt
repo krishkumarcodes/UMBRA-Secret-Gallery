@@ -11,6 +11,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
 import androidx.compose.runtime.Immutable
+import androidx.exifinterface.media.ExifInterface
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -27,6 +28,7 @@ import com.example.data.security.CryptoManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -253,7 +255,25 @@ class VaultRepository(
         if (!source.exists() || item.type != MediaType.IMAGE) return@withContext null
 
         val plainBytes = CryptoManager.openDecryptedInputStream(source).use { it.readBytes() }
-        val originalBmp = BitmapFactory.decodeByteArray(plainBytes, 0, plainBytes.size) ?: return@withContext null
+        val rawBmp = BitmapFactory.decodeByteArray(plainBytes, 0, plainBytes.size) ?: return@withContext null
+        val exifOrientation = runCatching {
+            ExifInterface(ByteArrayInputStream(plainBytes))
+                .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val exifMatrix = Matrix().apply {
+            when (exifOrientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> preScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> preScale(1f, -1f)
+            }
+        }
+        val originalBmp = if (!exifMatrix.isIdentity) {
+            Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, exifMatrix, true).also {
+                if (it != rawBmp) rawBmp.recycle()
+            }
+        } else rawBmp
 
         val matrix = Matrix().apply {
             if (flipHorizontal) postScale(-1f, 1f)
@@ -348,7 +368,7 @@ class VaultRepository(
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(cm)
         }
-        canvas.drawBitmap(transformed, 0f, 0f, paint)
+        canvas.drawBitmap(cropped, 0f, 0f, paint)
 
         if (cropped != originalBmp) cropped.recycle()
         if (transformed != cropped) transformed.recycle()
@@ -403,6 +423,9 @@ class VaultRepository(
         } else {
             tempFile.copyTo(destFile, overwrite = true)
             tempFile.delete()
+        }
+        if (overwriteOriginal && destFile.absolutePath != source.absolutePath && source.exists()) {
+            source.delete()
         }
 
         val updated = if (overwriteOriginal) {

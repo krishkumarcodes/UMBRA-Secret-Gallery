@@ -213,7 +213,7 @@ fun GalleryScreen(
         if (scrollToNonce <= 0 || scrollToMediaId == null) return@LaunchedEffect
         when (viewMode) {
             GridViewMode.MASONRY_2 -> {
-                val snapIdx = lazyPagingItems?.itemSnapshotList?.items?.indexOfFirst { it?.id == scrollToMediaId }
+                val snapIdx = lazyPagingItems?.itemSnapshotList?.items?.indexOfFirst { it.id == scrollToMediaId }
                 val idx = if (snapIdx != null && snapIdx >= 0) snapIdx else sortedMedia.indexOfFirst { it.id == scrollToMediaId }
                 if (idx >= 0) staggeredState.scrollToItem(idx)
             }
@@ -232,7 +232,7 @@ fun GalleryScreen(
                 if (targetSlot >= 0) gridState.scrollToItem(targetSlot)
             }
             else -> {
-                val snapIdx = lazyPagingItems?.itemSnapshotList?.items?.indexOfFirst { it?.id == scrollToMediaId }
+                val snapIdx = lazyPagingItems?.itemSnapshotList?.items?.indexOfFirst { it.id == scrollToMediaId }
                 val idx = if (snapIdx != null && snapIdx >= 0) snapIdx else sortedMedia.indexOfFirst { it.id == scrollToMediaId }
                 if (idx >= 0) gridState.scrollToItem(idx)
             }

@@ -55,6 +55,7 @@ import com.example.ui.theme.UmbraColors
 import com.example.ui.theme.UmbraTextStyles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @Composable
 fun LockScreen(
@@ -106,7 +107,7 @@ fun LockScreen(
         val totalSec = (ms / 1000L).coerceAtLeast(1L)
         val m = totalSec / 60L
         val s = totalSec % 60L
-        return if (m > 0) String.format("%d:%02d", m, s) else "${s}s"
+        return if (m > 0) String.format(Locale.US, "%d:%02d", m, s) else "${s}s"
     }
 
     fun triggerWrongPinFeedback(lockMs: Long) {

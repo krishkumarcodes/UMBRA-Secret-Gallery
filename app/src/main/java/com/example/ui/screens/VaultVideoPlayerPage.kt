@@ -85,6 +85,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -857,7 +858,13 @@ fun VaultVideoPlayerPage(
                                         id = "audio_$idx",
                                         label = lang,
                                         iconRes = if (idx == selectedAudioTrackIdx) UmbraIcons.Check else UmbraIcons.Waveform,
-                                        onClick = { selectedAudioTrackIdx = idx }
+                                        onClick = {
+                                            selectedAudioTrackIdx = idx
+                                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                .buildUpon()
+                                                .setOverrideForType(TrackSelectionOverride(grp.mediaTrackGroup, 0))
+                                                .build()
+                                        }
                                     )
                                 }
                             }

@@ -1,0 +1,6 @@
+UMBRA v0.5.2 (build8):
+- Fixed Photo Editor cropping bug so crop rectangles now sample from the exact selected region rather than the uncropped frame
+- Applied EXIF orientation correction before saving edited photos and cleaned up stale files when overwriting across formats
+- Wired real Media3 audio track switching when choosing alternate audio streams in the video player
+- Fixed API 26 display cutout theme compatibility, restricted EXIF date parsing, Locale-safe formatting, and Android 12+ Picture-in-Picture transition parameters
+- Zero lint errors, zero Kotlin compiler warnings, and clean R8 release build

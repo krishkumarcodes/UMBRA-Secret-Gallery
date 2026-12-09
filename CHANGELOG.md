@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.2 (build8)
+- **Photo Editor Cropping & EXIF Alignment Fix:** Fixed `saveEditedImage` drawing the uncropped bitmap into the cropped canvas buffer, applied EXIF orientation before transforms so rotated photos never save sideways, added error feedback if saving fails, and removed stale source files when overwriting across formats.
+- **Real Video Audio Track Switching:** Wired ExoPlayer `TrackSelectionOverride` when selecting an alternate audio stream in the video player menu.
+- **Android Compatibility & PiP Polish:** Fixed API 26 display cutout resource compatibility (`values-v27`), replaced restricted `ExifInterface.dateTimeOriginal` reflection with public EXIF date/offset parsing, added explicit `Locale.US` formatting, and added Android 12+ `PictureInPictureParams` auto-enter (video only) with source rect bounds.
+- **Stability & Audit Pass:** Eliminated all Android Lint errors and Kotlin compiler warnings while preserving full offline boundaries and seamless in-place upgrades over `v0.1.0–v0.5.1`.
+
 ## v0.5.1 (build7)
 - **Timeline Dial Redesign:** Replaced the flat tick dial with a precision 100dp Timeline Dial featuring an overview strip (32 slim bars showing done/remaining/ember boundary bar), fisheye ruler with fine tick marks, fixed ember center needle with soft glow, month labels, ‹ › step buttons with press-and-hold acceleration, and a top grab handle to open the Quick panel.
 - **Circular Action Dock Redesign:** Replaced the squarish viewer dock with a cohesive round action dock (64dp capsule with 5 circular 48dp action buttons for Favorite, Info, Tag, Share, Edit, plus a separate 64dp round red Delete button).

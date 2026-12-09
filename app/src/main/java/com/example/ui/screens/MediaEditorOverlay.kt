@@ -59,6 +59,7 @@ import com.example.ui.components.UmbraIcons
 import com.example.ui.components.UmbraSliderRow
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.UmbraTextStyles
+import java.util.Locale
 import kotlin.math.hypot
 
 enum class CropAspectPreset(val label: String, val ratio: Float?) {
@@ -418,14 +419,14 @@ fun MediaEditorOverlay(
                         )
                         UmbraSliderRow(
                             label = "Contrast",
-                            valueText = String.format("%.2fx", contrast),
+                            valueText = String.format(Locale.US, "%.2fx", contrast),
                             value = contrast,
                             valueRange = 0.5f..1.8f,
                             onValueChange = { contrast = it }
                         )
                         UmbraSliderRow(
                             label = "Saturation",
-                            valueText = String.format("%.2fx", saturation),
+                            valueText = String.format(Locale.US, "%.2fx", saturation),
                             value = saturation,
                             valueRange = 0f..2f,
                             onValueChange = { saturation = it }

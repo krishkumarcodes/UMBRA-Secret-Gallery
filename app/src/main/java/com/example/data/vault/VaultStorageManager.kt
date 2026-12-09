@@ -214,7 +214,7 @@ class VaultStorageManager(private val context: Context) {
         if (type == MediaType.IMAGE) {
             try {
                 val exif = ExifInterface(plainTempFile.absolutePath)
-                exif.dateTimeOriginal?.let { dateTakenMs = it }
+                MediaMetadataInspector.parseExifDateTimeOriginalMillis(exif)?.let { dateTakenMs = it }
                 exif.latLong?.let {
                     if (!stripGps) {
                         gpsLat = it[0]

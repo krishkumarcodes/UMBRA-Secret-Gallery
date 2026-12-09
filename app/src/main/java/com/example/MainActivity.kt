@@ -164,6 +164,7 @@ class MainActivity : ComponentActivity() {
                 )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     window.isNavigationBarContrastEnforced = false
+                    @Suppress("DEPRECATION")
                     window.isStatusBarContrastEnforced = false
                 }
             }
@@ -183,14 +184,42 @@ class MainActivity : ComponentActivity() {
                 settings = settings,
                 hasCustomImageBg = hasCustomBg
             ) {
+                val activeMedia by viewModel.activeMediaForTheme.collectAsStateWithLifecycle()
+                LaunchedEffect(activeMedia?.id, activeMedia?.type, isLocked) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val isVideoReady = !isLocked && activeMedia?.type == MediaType.VIDEO
+                        val hint = android.graphics.Rect().also {
+                            window.decorView.getGlobalVisibleRect(it)
+                        }
+                        val paramsBuilder = PictureInPictureParams.Builder()
+                            .setAspectRatio(Rational(16, 9))
+                            .setAutoEnterEnabled(isVideoReady)
+                            .setSeamlessResizeEnabled(true)
+                        if (!hint.isEmpty) {
+                            paramsBuilder.setSourceRectHint(hint)
+                        }
+                        setPictureInPictureParams(paramsBuilder.build())
+                    }
+                }
+
                 UmbraRootApp(
                     viewModel = viewModel,
                     isLocked = isLocked,
                     onEnterPip = {
-                        val params = PictureInPictureParams.Builder()
+                        val hint = android.graphics.Rect().also {
+                            window.decorView.getGlobalVisibleRect(it)
+                        }
+                        val paramsBuilder = PictureInPictureParams.Builder()
                             .setAspectRatio(Rational(16, 9))
-                            .build()
-                        enterPictureInPictureMode(params)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            paramsBuilder
+                                .setAutoEnterEnabled(true)
+                                .setSeamlessResizeEnabled(true)
+                        }
+                        if (!hint.isEmpty) {
+                            paramsBuilder.setSourceRectHint(hint)
+                        }
+                        enterPictureInPictureMode(paramsBuilder.build())
                     }
                 )
             }
