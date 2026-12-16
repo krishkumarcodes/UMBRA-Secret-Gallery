@@ -31,8 +31,8 @@ No data accessed through these permissions ever leaves your device.
 
 ## 4. On-Device Storage & Security
 
-- All imported photos, videos, GIFs, thumbnails, and metadata stay in private app-scoped storage (`noBackupFilesDir` / `filesDir/vault/`).
-- **Shield Storage (Default ON)** uses opaque 32-hex filenames inside two-level sharded no-backup folders and streams a 64 KB header scramble on read/write.
+- All imported photos, videos, GIFs, thumbnails, and metadata stay in private app-scoped internal storage excluded from cloud auto-backup.
+- **Shield Storage (Default ON)** stores media using opaque 32-hex identifiers inside sharded private segments and streams a 64 KB header scramble on read/write.
 - When **Encrypt files (AES-256-GCM)** is enabled, media files are encrypted locally using **AES-256-GCM** with keys managed by the **Android Keystore**, and PIN verification uses salted **PBKDF2** hashes.
 - Uninstalling UMBRA permanently deletes all private vault contents on the device unless you have manually exported files or created a local `.umbra` backup beforehand.
 
