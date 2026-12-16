@@ -2,21 +2,21 @@
 
 <br />
 
-<img src="docs/assets/umbra-icon.png" width="112" height="112" alt="UMBRA App Icon" />
+<img src="docs/assets/umbra-icon.png" width="116" height="116" alt="UMBRA App Icon" />
 
 # UMBRA
 
 ### **Secret Offline App & Media Gallery** · *Keep it in the dark.*
 
-*An uncompromisingly private, 100% offline photo & video vault for Android—crafted by Showden with Kotlin, Jetpack Compose, Obsidian & Porcelain Material 3 aesthetics, and hardware-backed encryption.*
+*An uncompromisingly private, zero-network photo & video vault for Android—crafted by **Showden** with Kotlin, Jetpack Compose, Obsidian & Porcelain Material 3 aesthetics, and hardware-backed encryption.*
 
 <p>
-  <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/latest"><img src="https://img.shields.io/badge/Stable%20%26%20Latest%20Release-v0.9.0%20(build13)-34C759?style=for-the-badge&labelColor=111114" alt="Stable and Latest Release v0.9.0" /></a>
-  <a href="#open-source--foss-standards"><img src="https://img.shields.io/badge/F--Droid-Ready-1976D2?style=for-the-badge&logo=f-droid&logoColor=white&labelColor=111114" alt="F-Droid Ready" /></a>
-  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=111114" alt="Android 8.0+" /></a>
-  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white&labelColor=111114" alt="Kotlin 2.4" /></a>
-  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/Network-100%25%20Offline-FF3B30?style=for-the-badge&labelColor=111114" alt="100% Offline" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-34C759?style=for-the-badge&labelColor=111114" alt="MIT License" /></a>
+  <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/latest"><img src="https://img.shields.io/badge/Stable%20%26%20Latest%20Release-v0.9.0%20(build13)-34C759?style=for-the-badge&labelColor=09090B" alt="Stable and Latest Release v0.9.0" /></a>
+  <a href="#open-source--foss-standards"><img src="https://img.shields.io/badge/F--Droid-Ready-1976D2?style=for-the-badge&logo=f-droid&logoColor=white&labelColor=09090B" alt="F-Droid Ready" /></a>
+  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36)-3DDC84?style=for-the-badge&logo=android&logoColor=white&labelColor=09090B" alt="Android 8.0+" /></a>
+  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white&labelColor=09090B" alt="Kotlin 2.4" /></a>
+  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/Network-100%25%20Offline-FF3B30?style=for-the-badge&labelColor=09090B" alt="100% Offline" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-34C759?style=for-the-badge&labelColor=09090B" alt="MIT License" /></a>
 </p>
 
 <p>
@@ -27,14 +27,14 @@
 </p>
 
 <p>
-  <a href="#obsidian--porcelain-showcase">Showcase</a> •
-  <a href="#uncommon-features-that-set-umbra-apart">Standout Features</a> •
-  <a href="#why-umbra">Why UMBRA</a> •
-  <a href="#app-preview">Screenshots</a> •
-  <a href="#security-architecture">Architecture</a> •
-  <a href="#download--releases">Download</a> •
-  <a href="#changelog">Changelog</a> •
-  <a href="#building-from-source">Build</a> •
+  <a href="#obsidian--porcelain-showcase">Showcase</a> ·
+  <a href="#uncommon-features-that-set-umbra-apart">Standout Features</a> ·
+  <a href="#why-umbra">Why UMBRA</a> ·
+  <a href="#visual-identity--themes">Themes</a> ·
+  <a href="#app-preview">Screenshots</a> ·
+  <a href="#security-architecture">Architecture</a> ·
+  <a href="#download--releases">Download</a> ·
+  <a href="#changelog">Changelog</a> ·
   <a href="#bugs-feature-requests--contact">Contact</a>
 </p>
 
@@ -46,55 +46,94 @@
 
 <div align="center">
   <img src="docs/assets/umbra-banner.jpg" width="100%" alt="UMBRA Obsidian and Porcelain Liquid Glass UI Showcase" />
-  <br />
-  <sub><strong>UMBRA Visual Identity</strong> — Zero-lag scrambled dial pad, edge-to-edge monochrome-ready gallery grids, and 100% offline Shield Storage in Obsidian Dark, AMOLED Pure Black &amp; Porcelain Light themes.</sub>
 </div>
 
----
+<br />
 
-## Why UMBRA
+<div align="center">
 
-Most gallery "vault" apps pack ads, analytics trackers, cloud lock-in, or full internet access behind a simple lock screen. **UMBRA** takes a strict privacy-first engineering approach:
+| Scrambled PIN Dial | Darkroom Hairline Grid | Offline Shield Vault |
+| :---: | :---: | :---: |
+| Randomized 0–9 keys on every unlock with zero-lag crimson touch feedback & geometric backdrop. | Edge-to-edge thumbnails with floating frosted navigation and instant Hold-to-Peek / Drag-select. | 100% offline sharded storage with header scrambling, Android Keystore AES-256-GCM & Secure Delete. |
 
-| Capability | Typical Vault Apps | UMBRA |
-| :--- | :--- | :--- |
-| **Network Access** | Requests `INTERNET` for ads & telemetry | **Zero network permissions** (`INTERNET` & `ACCESS_NETWORK_STATE` stripped) |
-| **Storage & Media Access** | Broad external storage / full gallery scan | **Zero storage, media, or camera permissions** (Photo Picker, SAF & system camera) |
-| **Cloud Auto-Backup** | Often silently backed up to cloud | **Strictly disabled** + stored in non-backed-up private space |
-| **Keypad Privacy** | Fixed keypad vulnerable to smudge/glance | **Randomized 0–9 dial pad** on every single unlock |
-| **File Obfuscation** | Plain `.nomedia` hidden folder | **Shield Storage (header scrambling + sharded blobs) + AES-256-GCM** |
-| **Licensing & Transparency** | Closed source with paywalls | **100% Free, Auditable & Open Source (MIT)** |
+</div>
 
 ---
 
 ## Uncommon Features That Set UMBRA Apart
 
-UMBRA isn't a basic lock-screen wrapper around a folder—it ships deep security and darkroom media engineering rarely found in open-source or commercial Android vaults:
+Most vault apps simply hide files behind a basic PIN pad. **UMBRA** pairs hard privacy boundaries with darkroom-grade media engineering:
 
-- **Zero Storage, Media, Camera & Internet Permissions (Build-Time Enforced):** Unlike almost every media vault on Android, UMBRA declares **zero** network, storage, media-library, or camera runtime permissions. A build-time manifest verification step fails compilation if any dependency tries to re-introduce them. Imports run cleanly through Android Photo Picker, Document Tree (SAF), and system camera intents.
-- **Shield Storage + Chunked AES-256-GCM + Secure Delete:** Enabled by default, Shield Storage writes media as opaque 32-character hex blobs across sharded private segments with streaming `SplitMix64` header scrambling, optional hardware-backed **Android Keystore AES-256-GCM** encryption, and best-effort **Secure Delete** overwrites before unlinking.
-- **Zero-Lag Scrambled 0–9 PIN Dial Pad:** Numbers randomize every unlock to defeat shoulder-surfing and screen smudge patterns, rendered directly in the Compose draw phase for instant tap responsiveness, backed by off-thread salted **PBKDF2** hashing, exponential lockout, and a dedicated geometric lock screen pattern (keeping custom wallpapers strictly inside the unlocked vault).
-- **Tapjacking Guard & Locked Task-Switcher Concealment:** Blocks obscured overlay touches across all sensitive PIN and metadata sheets, disables Android 13+ recent-apps thumbnails automatically while locked, and provides a one-tap **Allow / Block In-App Screenshots** (`FLAG_SECURE`) switch.
-- **Frozen-Snapshot Viewer & Tiled Region Decoding:** Opening any photo locks an immutable session list with deterministic tie-breakers so favoriting, importing, or deleting neighbors **never** shuffles pages mid-swipe. Centroid pinch-zoom (`1×–8×`) pairs progressive screen-fit decoding with `BitmapRegionDecoder` tiling for ultra-high-resolution photos.
-- **No-Toggle Hold-to-Peek + Hold-and-Drag Multi-Select:** Hold any media tile (`280ms`) to pop open a sharp high-res preview; lift to dismiss without selecting, or slide your finger (`>14dp`) to sweep-select contiguous ranges with edge auto-scrolling and a circular floating action dock.
-- **1:1 Finger-Tracked Swipe-Up Overview Panel:** Swipe up smoothly inside the viewer for a Half-sheet quick action drawer (**Favorite**, **Tag**, **Delete**) and keep pulling to reveal a full-screen, date-grouped 4-column jump grid centered on the active item.
-- **Two-Photo Side-by-Side & Reveal-Slider Compare Mode:** Select any two photos to inspect them side-by-side or with an interactive draggable reveal curtain with synchronized zoom and pan.
-- **Disguise Mode, EXIF GPS Scrubber & `.umbra` Encrypted Backups:** Disguise UMBRA's launcher icon and title as **Calculator** or **Notes**, strip GPS coordinates at import or on demand, and export/restore portable SHA-256-verified `.umbra` v2 backups.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>1. Zero Storage, Media, Camera &amp; Internet Permissions</h4>
+      Unlike almost every gallery vault on Android, UMBRA declares <strong>zero</strong> network, storage, media-library, or camera permissions—enforced automatically at build time. Media enters exclusively via Android Photo Picker, SAF, and system camera intents.
+    </td>
+    <td width="50%" valign="top">
+      <h4>2. Shield Storage + AES-256-GCM + Secure Delete</h4>
+      Enabled by default, Shield Storage stores media as opaque 32-hex sharded blobs with streaming <code>SplitMix64</code> 64 KB header scrambling, optional chunked Android Keystore <strong>AES-256-GCM</strong> encryption, and best-effort <strong>Secure Delete</strong> overwrites.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>3. Zero-Lag Scrambled 0–9 PIN Dial Pad</h4>
+      Key positions scramble every unlock to defeat smudge marks and shoulder surfing. Press feedback renders directly in the Compose draw phase with off-thread salted <strong>PBKDF2</strong> verification, exponential lockout, and a dedicated geometric lock pattern.
+    </td>
+    <td width="50%" valign="top">
+      <h4>4. Frozen-Snapshot Viewer &amp; Tiled Sharpness</h4>
+      Opening any photo freezes an immutable session list with deterministic tie-breakers so favoriting, importing, or deleting neighbors <strong>never</strong> shuffles pages mid-swipe. Centroid pinch-zoom (<code>1×–8×</code>) pairs screen-fit decoding with <code>BitmapRegionDecoder</code> region tiling.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>5. No-Toggle Hold-to-Peek + Drag-Select &amp; Swipe-Up Overview</h4>
+      Hold any tile (<code>280ms</code>) to pop open a sharp preview; lift to close, or slide (<code>&gt;14dp</code>) to sweep-select contiguous ranges with edge auto-scroll. Inside the viewer, swipe up <code>1:1</code> for quick actions and a full-screen date-grouped jump grid.
+    </td>
+    <td width="50%" valign="top">
+      <h4>6. Tapjacking Guard, Recents Concealment &amp; Disguise</h4>
+      Blocks obscured overlay touches on PIN and sensitive sheets, hides Android 13+ task-switcher previews while locked, toggles <code>FLAG_SECURE</code> in one tap, disguises the launcher icon as <strong>Calculator</strong> or <strong>Notes</strong>, strips EXIF GPS, and compares two photos side-by-side.
+    </td>
+  </tr>
+</table>
 
 <details>
-<summary><strong>Explore Complete Feature Matrix (Gallery, Search, Video Player & Photo Editor)</strong></summary>
+<summary><strong>Explore Complete Feature Matrix (Bento Home, Search, Video Engine &amp; Photo Editor)</strong></summary>
 
 <br />
 
-- **Bento Home Dashboard:** Live storage breakdown bar, media & album counters, screenshot-guard quick tile, and recent imports carousel.
-- **Flexible Gallery Views & Sorting:** Switch between **Grid**, **Masonry**, and **Timeline** (with sticky date headers and fast date scrubber), sorted deterministically by *Newest*, *Oldest*, *Name*, *Size*, *Recently imported*, or *Type*.
-- **Albums & Smart Collections:** Custom cover art, collage views, and smart buckets for *Favorites*, *Videos*, *GIFs*, *Untagged*, *Recently Imported*, and *Clean-Up* (duplicate & blurry media detector).
-- **Accent-Insensitive AND/OR Search & Filters:** Live indexed full-text search across titles, albums, tags, notes, and MIME types with multi-select OR-within / AND-across category chips, date range picker, duration filter, and file-size filter.
-- **Shared Media3 Hardware Video Engine:** Reused single player instance with instant frame poster, `±10s` double-tap skips, brightness/volume vertical edge swipes, playback speed, loop, mute, audio track switching, sidecar subtitle picker, and Android 12+ Picture-in-Picture.
+- **Bento Home Dashboard:** Live storage breakdown bar, media & album counters, one-tap screenshot-guard tile, and recent imports strip.
+- **Flexible Gallery Views & Deterministic Sorting:** Switch seamlessly between **Grid**, **Masonry**, and **Timeline** (sticky date headers + fast date scrubber), sorted deterministically by *Newest*, *Oldest*, *Name*, *Size*, *Recently imported*, or *Type*.
+- **Albums & Smart Collections:** Custom cover art, collage views, and automatic smart collections for *Favorites*, *Videos*, *GIFs*, *Untagged*, *Recently Imported*, and *Clean-Up* (duplicate & blurry detector).
+- **Accent-Insensitive AND/OR Search & Filters:** Live indexed full-text search across titles, albums, tags, notes, and MIME types with multi-select OR-within / AND-across chips, date range picker, duration filter, and file-size filter.
+- **Shared Media3 Hardware Video Engine:** Reused single player with instant frame poster, `±10s` double-tap skips, brightness/volume vertical edge swipes, playback speed, loop, mute, audio track switching, sidecar subtitles, and Android 12+ Picture-in-Picture.
 - **Darkroom Photo Editor:** Edge-to-edge full-screen editor with rule-of-thirds aspect **Crop**, **Adjust** sliders (double-tap reset), **Filters** with live previews & intensity slider, **Rotate**, **Hold-to-Compare**, and lossless PNG / high-quality JPEG export.
-- **30-Day Offline Trash:** Non-destructive delete with instant Undo, daily countdown badges, and automatic offline cleanup after 30 days.
+- **Portable Encrypted `.umbra` Backups & 30-Day Trash:** Export/restore SHA-256-verified `.umbra` v2 vault archives, or recover deleted items within 30 days via non-destructive offline Trash with instant Undo.
 
 </details>
+
+---
+
+## Why UMBRA
+
+| Capability | Typical Vault Apps | UMBRA |
+| :--- | :--- | :--- |
+| **Network Access** | Requests `INTERNET` for ads & telemetry | **Zero network permissions** (`INTERNET` & `ACCESS_NETWORK_STATE` stripped) |
+| **Storage & Media Access** | Requests broad storage / gallery scan | **Zero storage, media, or camera permissions** (Photo Picker, SAF & system camera) |
+| **Cloud Auto-Backup** | Often silently backed up to cloud | **Strictly disabled** inside private non-backed-up storage |
+| **Keypad Privacy** | Fixed layout vulnerable to smudges | **Randomized 0–9 dial pad** on every single unlock |
+| **File Obfuscation** | Plain `.nomedia` hidden folder | **Shield Storage (header scrambling + sharded blobs) + AES-256-GCM** |
+| **Licensing & Transparency** | Closed source with paywalls | **100% Free, Auditable & Open Source (MIT)** |
+
+---
+
+## Visual Identity & Themes
+
+| Theme / Surface | Aesthetic | Typography & Accents |
+| :--- | :--- | :--- |
+| **Obsidian Dark** *(Default)* | Matte deep slate (`#09090B`) with frosted 1px specular borders and optional custom in-vault wallpaper | **Instrument Serif** editorial display titles · **Inter Tight** UI copy · **Sora** tabular numerals |
+| **AMOLED Pure Black** | True `#000000` power-saving pitch-black surfaces with hairline contrast | Crisp **Porcelain White** (`#F4F4F6`), **Emerald** (`#34C759`) offline indicators & **Crimson** (`#FF3B30`) alerts |
+| **Porcelain Light** | Clean warm paper-light (`#F6F6F8`) daylight palette with soft tinted glass capsules | Full contrast-calibrated light tokens across search chips, date pickers, sheets & dialogs |
 
 ---
 
@@ -156,7 +195,7 @@ flowchart LR
     D -- No --> F["Private Shielded Vault"]
     E --> G["4-Tier 92% WebP Cache<br/>160 / 384 / 768 / 1536px"]
     F --> G
-    G --> H["Encrypted-Ready Room FTS4 + WAL Index"]
+    G --> H["Indexed Room FTS4 + WAL Database"]
     H --> I["Frozen-Snapshot Viewer / Media3 / Editor"]
 
     style A fill:#18181C,stroke:#33333A,color:#F4F4F6
@@ -182,11 +221,11 @@ flowchart LR
   <tr>
     <td align="center" width="760">
       <br />
-      <img src="docs/assets/umbra-icon.png" width="56" height="56" alt="UMBRA" />
+      <img src="docs/assets/umbra-icon.png" width="58" height="58" alt="UMBRA" />
       <h3>UMBRA v0.9.0 (build13) — Stable &amp; Latest Release</h3>
       <p>Zero permissions · Shield Storage · Frozen-Snapshot Viewer · Swipe-Up Overview · 3.5 MB R8 APK</p>
       <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.9.0/UMBRA-v0.9.0-build13.apk">
-        <img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20LATEST%20APK%20%E2%80%94%20UMBRA%20v0.9.0%20(Stable)-34C759?style=for-the-badge&logo=android&logoColor=white&labelColor=09090B" height="46" alt="Download Latest APK — UMBRA v0.9.0 (Stable)" />
+        <img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20LATEST%20APK%20%E2%80%94%20UMBRA%20v0.9.0%20(Stable)-34C759?style=for-the-badge&logo=android&logoColor=white&labelColor=09090B" height="48" alt="Download Latest APK — UMBRA v0.9.0 (Stable)" />
       </a>
       <br /><br />
       <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.9.0">
@@ -194,7 +233,7 @@ flowchart LR
       </a>
       &nbsp;
       <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases">
-        <img src="https://img.shields.io/badge/All%20Archived%20Releases-v0.5.0%20--%20v0.9.0-8E8E93?style=for-the-badge&logo=github&logoColor=white&labelColor=18181C" alt="All Releases" />
+        <img src="https://img.shields.io/badge/Browse%20Archived%20Releases-v0.5.0%20--%20v0.8.0-8E8E93?style=for-the-badge&logo=github&logoColor=white&labelColor=18181C" alt="Archived Releases" />
       </a>
       <br /><br />
     </td>
@@ -203,7 +242,7 @@ flowchart LR
 
 </div>
 
-Every build from `v0.5.0` onward shares the exact same signing certificate so updating directly over an earlier build preserves your vault without uninstalling. Older early-prototype builds (`v0.1.0`–`v0.4.0`) were retired and removed due to their legacy UI architecture and unminified APK size.
+Every build from `v0.5.0` onward shares the exact same signing certificate so updating directly over an earlier build preserves your vault without uninstalling. Early unminified builds (`v0.1.0`–`v0.4.0`) were retired and removed due to their legacy UI architecture and large APK footprint.
 
 | Version | Release Status | Build | Summary | Download |
 | :--- | :--- | :--- | :--- | :--- |
@@ -236,7 +275,7 @@ apksigner verify --print-certs UMBRA-v0.9.0-build13.apk
 
 ### `v0.9.0 (build13)` — Stable & Latest Release
 - **Frozen Viewer Snapshot & Deterministic Sorting:** Freezes an immutable deduplicated ID list per viewer session with unambiguous SQL/Kotlin tie-breakers so favoriting, importing, or deleting never shuffles items.
-- **Rebuilt 1:1 Swipe-Up Overview Panel:** Removed the old viewer dial slider and introduced a finger-tracked swipe-up Overview drawer with Half quick actions (**Favorite**, **Tag**, **Delete**) and Full 4-column date-grouped jump grid.
+- **Rebuilt 1:1 Swipe-Up Overview Panel:** Replaced the old viewer dial slider with a finger-tracked swipe-up Overview drawer offering Half quick actions (**Favorite**, **Tag**, **Delete**) and Full 4-column date-grouped jump grid.
 - **Unified Bottom Tab Navigation:** Tapping any bottom tab (`Home`, `Gallery`, `Albums`, `Vault`) clears active overlays/selection, pops nested routes, and lands cleanly on the tab root (`120ms` crossfade, double-tap scroll to top).
 - **Cohesive Grid Gestures (No Toggle):** Unified `280ms` Hold-to-Peek + `>14dp` Hold-and-Drag range multi-select with back-edge and fast-scroller guards.
 - **Zero Storage, Media, Camera, or Internet Permissions:** Stripped all broad permissions and enforced build-time manifest verification; imports run through Android Photo Picker, SAF, and system camera intents.
@@ -245,7 +284,7 @@ apksigner verify --print-certs UMBRA-v0.9.0-build13.apk
 <details>
 <summary><strong>Earlier Archived Highlights (v0.8.0 – v0.5.0) — see CHANGELOG.md for full history</strong></summary>
 
-- **`v0.8.0 (build12)`:** Shield Storage (default ON) with 32-hex sharded files & `SplitMix64` header scrambling, atomic resumable migrator, Secure delete, tapjacking & API 33+ recents concealment, Storage protection meter, collapsing titles, stacked album covers & 5 custom empty illustrations.
+- **`v0.8.0 (build12)`:** Shield Storage (default ON) with 32-hex sharded blobs & `SplitMix64` header scrambling, atomic resumable migrator, Secure delete, tapjacking & API 33+ recents concealment, Storage protection meter, collapsing titles, stacked album covers & 5 custom empty illustrations.
 - **`v0.7.0 (build11)`:** Zero-lag draw-phase PIN dial & off-thread PBKDF2 hashing, dedicated geometric Lock Screen pattern (custom wallpaper inside unlocked app only), streamlined vault locking, R8 full mode, Room FTS4 + WAL & `.umbra` v2 SHA-256 backups.
 - **`v0.6.0 (build10)`:** Unified Hold-to-Peek + Hold-and-Drag multi-select, circular selection dock, original-resolution `BitmapRegionDecoder` viewer pipeline, `92%` WebP tiers & redesigned darkroom Photo Editor.
 - **`v0.5.0 – v0.5.3 (build6–build9)`:** Full-collection `HorizontalPager` viewer, centroid `ZoomableImage`, shared Media3 ExoPlayer, Side-by-Side / Reveal Compare mode, Android 12+ PiP, EXIF crop alignment fixes & R8 3.3 MB optimization.
@@ -258,11 +297,11 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the complete version-by-version release n
 
 ## Open Source & FOSS Standards
 
-UMBRA is built from the ground up to be transparent, auditable, and ready for open-source distribution:
+UMBRA is engineered to be transparent, auditable, and ready for open-source distribution:
 
-- **MIT Licensed:** Free to inspect, fork, audit, and contribute under the [`LICENSE`](LICENSE).
-- **100% FOSS Dependencies:** Zero proprietary SDKs, zero ad networks, zero analytics, and zero cloud dependencies.
-- **Reproducible Release Hygiene:** Play dependency metadata blocks are omitted from release APKs (`includeInApk = false`), and full store descriptions, screenshots, and release changelogs are included for automated open-source catalog builds.
+- **MIT Licensed:** Free to inspect, fork, audit, and contribute under [`LICENSE`](LICENSE).
+- **100% FOSS Dependencies:** Zero proprietary SDKs, zero ad networks, zero analytics, and zero cloud endpoints.
+- **Reproducible Release Hygiene:** Play dependency metadata blocks are omitted from release APKs (`includeInApk = false`), and complete store descriptions, screenshots, and release changelogs are bundled for open-source catalog builds.
 - **Zero Anti-Features:** No tracking, no network access, no closed-source blobs.
 
 ---
@@ -317,7 +356,7 @@ Want a new feature, noticed a visual glitch, or found a bug? **Contact the devel
       <sub>Reach out directly via email for fast feedback, feature ideas, security disclosures, or bug reports—or open a tracked issue on GitHub.</sub>
       <br /><br />
       <a href="mailto:krishkumarcodes@gmail.com?subject=UMBRA%20%E2%80%94%20Feature%20Request%20%2F%20Bug%20Report">
-        <img src="https://img.shields.io/badge/%E2%9C%89%20%20Email%20Developer%20(krishkumarcodes%40gmail.com)-FF3B30?style=for-the-badge&logo=gmail&logoColor=white&labelColor=09090B" height="40" alt="Email Developer" />
+        <img src="https://img.shields.io/badge/%E2%9C%89%20%20Email%20Developer%20(krishkumarcodes%40gmail.com)-FF3B30?style=for-the-badge&logo=gmail&logoColor=white&labelColor=09090B" height="42" alt="Email Developer" />
       </a>
       <br /><br />
       <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/issues/new?labels=bug&title=%5BBug%5D%3A+">
