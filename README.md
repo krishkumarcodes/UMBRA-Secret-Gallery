@@ -34,7 +34,8 @@
   <a href="#security-architecture">Architecture</a> •
   <a href="#download--releases">Download</a> •
   <a href="#changelog">Changelog</a> •
-  <a href="#building-from-source">Build</a>
+  <a href="#building-from-source">Build</a> •
+  <a href="#bugs-feature-requests--contact">Contact</a>
 </p>
 
 </div>
@@ -302,10 +303,39 @@ cd UMBRA-Secret-Gallery
 
 ---
 
-## Contributing & Security
+## Bugs, Feature Requests & Contact
 
-- **Contributions:** Bug reports, UI refinements, security audits, and pull requests are always welcome. Please keep all contributions **strictly 100% offline** with zero network, storage, or camera permissions.
-- **Security Disclosures:** If you discover a cryptographic or privacy issue, please email [krishkumarcodes@gmail.com](mailto:krishkumarcodes@gmail.com) directly before opening a public issue so a fix can be prepared responsibly.
+Want a new feature, noticed a visual glitch, or found a bug? **Contact the developer directly**—your feedback shapes every UMBRA release.
+
+<div align="center">
+
+<table>
+  <tr>
+    <td align="center" width="760">
+      <br />
+      <strong>Have an idea or spotted a bug?</strong><br />
+      <sub>Reach out directly via email for fast feedback, feature ideas, security disclosures, or bug reports—or open a tracked issue on GitHub.</sub>
+      <br /><br />
+      <a href="mailto:krishkumarcodes@gmail.com?subject=UMBRA%20%E2%80%94%20Feature%20Request%20%2F%20Bug%20Report">
+        <img src="https://img.shields.io/badge/%E2%9C%89%20%20Email%20Developer%20(krishkumarcodes%40gmail.com)-FF3B30?style=for-the-badge&logo=gmail&logoColor=white&labelColor=09090B" height="40" alt="Email Developer" />
+      </a>
+      <br /><br />
+      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/issues/new?labels=bug&title=%5BBug%5D%3A+">
+        <img src="https://img.shields.io/badge/Report%20a%20Bug-F4F4F6?style=for-the-badge&logo=github&logoColor=111114&labelColor=18181C" alt="Report a Bug" />
+      </a>
+      &nbsp;
+      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/issues/new?labels=enhancement&title=%5BFeature%5D%3A+">
+        <img src="https://img.shields.io/badge/Request%20a%20Feature-34C759?style=for-the-badge&logo=github&logoColor=white&labelColor=18181C" alt="Request a Feature" />
+      </a>
+      <br /><br />
+    </td>
+  </tr>
+</table>
+
+</div>
+
+- **Pull Requests:** Contributions, UI refinements, and security audits are always welcome. Please keep all changes **strictly 100% offline** with zero network, storage, or camera permissions.
+- **Private Security Disclosures:** If you uncover a cryptographic or privacy issue, please email **[krishkumarcodes@gmail.com](mailto:krishkumarcodes@gmail.com)** directly before posting publicly so a fix can be shipped responsibly.
 
 ---
 
@@ -322,9 +352,10 @@ cd UMBRA-Secret-Gallery
     </td>
     <td valign="middle">
       <strong>Showden</strong> (<code>@krishkumarcodes</code>)<br />
-      <em>Creator &amp; Maintainer of UMBRA</em><br /><br />
-      <a href="https://github.com/krishkumarcodes"><img src="https://img.shields.io/badge/GitHub-krishkumarcodes-F4F4F6?style=flat-square&logo=github&logoColor=111114" alt="GitHub" /></a>
-      <a href="mailto:krishkumarcodes@gmail.com"><img src="https://img.shields.io/badge/Email-krishkumarcodes%40gmail.com-FF3B30?style=flat-square&logo=gmail&logoColor=white" alt="Email" /></a>
+      <em>Creator &amp; Lead Developer of UMBRA</em><br /><br />
+      <a href="https://github.com/krishkumarcodes"><img src="https://img.shields.io/badge/GitHub-%40krishkumarcodes-F4F4F6?style=for-the-badge&logo=github&logoColor=111114&labelColor=18181C" alt="GitHub" /></a>
+      &nbsp;
+      <a href="mailto:krishkumarcodes@gmail.com"><img src="https://img.shields.io/badge/Email%20Developer-FF3B30?style=for-the-badge&logo=gmail&logoColor=white&labelColor=18181C" alt="Email Developer" /></a>
     </td>
   </tr>
 </table>
@@ -340,3 +371,11 @@ If **UMBRA** keeps your private media safe, consider giving the repository a **S
 ## License & Privacy
 
 UMBRA is free and open-source software licensed under the **[MIT License](LICENSE)** · **[Privacy Policy](PRIVACY.md)**
+
+<br />
+
+<div align="center">
+  <img src="docs/assets/umbra-footer.jpg" width="100%" alt="UMBRA Crescent Loading Glyph Banner" />
+  <br />
+  <sub><strong>UMBRA</strong> · <em>Keep it in the dark.</em></sub>
+</div>
