@@ -51,7 +51,7 @@ class ImportForegroundService : Service() {
                         val notif = buildNotification(
                             st.current,
                             st.total,
-                            "Importing ${st.current} of ${st.total}: ${st.currentFileName}"
+                            getString(R.string.import_notif_progress, st.current, st.total)
                         )
                         val nm = getSystemService(NotificationManager::class.java)
                         nm.notify(NOTIF_ID, notif)
@@ -79,6 +79,7 @@ class ImportForegroundService : Service() {
             NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = getString(R.string.import_channel_desc)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         }
         nm.createNotificationChannel(channel)
     }
@@ -92,8 +93,9 @@ class ImportForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle("UMBRA Vault Import")
+            .setContentTitle(getString(R.string.import_notif_title))
             .setContentText(contentText)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .setProgress(total.coerceAtLeast(1), current, total == 0)
             .setContentIntent(openAppIntent)

@@ -1,0 +1,5 @@
+UMBRA v0.8.0 (build12):
+- Shield Storage (default ON): opaque 32-hex filenames in two-level sharded no-backup folders, 0600/0700 permissions, .nomedia & SplitMix64 header scrambling
+- Central VaultFileAccess layer & atomic resumable storage migrator with best-effort Secure delete
+- Privacy hardening: tapjacking protection, API 33+ locked recents concealment, private notifications & inline modified-device warning
+- Storage protection meter, collapsing titles, stacked album covers, 5 custom empty illustrations & first-use tips

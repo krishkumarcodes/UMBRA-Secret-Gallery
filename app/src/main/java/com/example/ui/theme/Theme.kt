@@ -10,6 +10,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -23,6 +24,24 @@ import com.example.data.prefs.VaultSettings
 import com.example.ui.components.LocalUmbraHaptics
 import com.example.ui.components.UmbraHaptics
 
+object UmbraMotion {
+    const val FAST_MS = 120
+    const val NORMAL_MS = 180
+    const val SLOW_MS = 220
+}
+
+object UmbraGridLayout {
+    fun adaptiveGridColumns(availableWidthDp: Int): Int =
+        (availableWidthDp / 120).coerceIn(3, 6)
+
+    fun adaptiveMasonryColumns(availableWidthDp: Int): Int = when {
+        availableWidthDp >= 840 -> 4
+        availableWidthDp >= 600 -> 3
+        else -> 2
+    }
+}
+
+@Immutable
 data class UmbraThemeConfig(
     val isDark: Boolean = true,
     val bg: Color = UmbraColors.DarkBg,

@@ -6,10 +6,12 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
+import android.os.Build
 import androidx.compose.runtime.Immutable
 import androidx.exifinterface.media.ExifInterface
 import androidx.paging.Pager
@@ -32,16 +34,17 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
 import java.util.UUID
 
-enum class EditFilter(val label: String) {
-    NONE("Original"),
-    MONOCHROME("Noir"),
-    WARM_FILM("Warm Film"),
-    VIVID("Vivid"),
-    MIDNIGHT("Midnight"),
-    FADED("Fade"),
-    CRISP("Crisp")
+object TrashPolicy {
+    const val RETENTION_MS: Long = 30L * 24L * 60L * 60L * 1000L
+
+    fun cutoffTimestampMs(nowMs: Long = System.currentTimeMillis()): Long =
+        nowMs - RETENTION_MS
+
+    fun isExpired(trashedAtMs: Long?, nowMs: Long = System.currentTimeMillis()): Boolean =
+        trashedAtMs != null && trashedAtMs < cutoffTimestampMs(nowMs)
 }
 
 @Immutable
@@ -74,7 +77,7 @@ class VaultRepository(
                     "OLDEST" -> dao.pagingAllActiveOldest()
                     "NAME" -> dao.pagingAllActiveName()
                     "SIZE" -> dao.pagingAllActiveSize()
-                    "IMPORTED" -> dao.pagingAllActiveImported()
+                    "DATE_IMPORTED", "IMPORTED" -> dao.pagingAllActiveImported()
                     "TYPE" -> dao.pagingAllActiveType()
                     else -> dao.pagingAllActiveMedia()
                 }
@@ -109,34 +112,22 @@ class VaultRepository(
         colorTag: Int = 0xFF2C2C35.toInt(),
         backgroundType: String = "inherit",
         backgroundRef: String = "",
-        pin: String? = null
+        @Suppress("UNUSED_PARAMETER") pin: String? = null
     ): Long {
-        val salt = if (!pin.isNullOrBlank()) CryptoManager.generateSalt() else ""
-        val hash = if (!pin.isNullOrBlank()) CryptoManager.hashSecret(pin, salt) else ""
         val album = Album(
             name = name.trim(),
             description = description.trim(),
             colorTag = colorTag,
             backgroundType = backgroundType,
             backgroundRef = backgroundRef,
-            locked = hash.isNotEmpty(),
-            pinHash = hash,
-            pinSalt = salt
+            locked = false,
+            pinHash = "",
+            pinSalt = ""
         )
         return dao.insertAlbum(album)
     }
 
     suspend fun updateAlbum(album: Album) = dao.updateAlbum(album)
-
-    suspend fun setAlbumPin(album: Album, pin: String?) {
-        if (pin.isNullOrBlank()) {
-            dao.updateAlbum(album.copy(locked = false, pinHash = "", pinSalt = ""))
-        } else {
-            val salt = CryptoManager.generateSalt()
-            val hash = CryptoManager.hashSecret(pin, salt)
-            dao.updateAlbum(album.copy(locked = true, pinHash = hash, pinSalt = salt))
-        }
-    }
 
     suspend fun deleteAlbum(albumId: Long, deleteMediaToo: Boolean) = withContext(Dispatchers.IO) {
         if (deleteMediaToo) {
@@ -158,19 +149,28 @@ class VaultRepository(
         dao.deleteAlbumById(sourceAlbumId)
     }
 
-    suspend fun moveToTrash(ids: List<Long>) {
-        if (ids.isEmpty()) return
-        dao.moveToTrash(ids, System.currentTimeMillis())
+    suspend fun moveToTrash(ids: List<Long>) = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext
+        val now = System.currentTimeMillis()
+        ids.chunked(500).forEach { chunk ->
+            dao.moveToTrash(chunk, now)
+        }
     }
 
-    suspend fun restoreFromTrash(ids: List<Long>) {
-        if (ids.isEmpty()) return
-        dao.restoreFromTrash(ids)
+    suspend fun restoreFromTrash(ids: List<Long>) = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext
+        ids.chunked(500).forEach { chunk ->
+            dao.restoreFromTrash(chunk)
+        }
     }
 
     suspend fun permanentlyDelete(items: List<MediaItem>) = withContext(Dispatchers.IO) {
-        items.forEach { storage.deleteMediaFiles(it) }
-        dao.deleteMediaByIds(items.map { it.id })
+        if (items.isEmpty()) return@withContext
+        val secure = prefs.getSnapshot().secureDeleteEnabled
+        items.forEach { storage.deleteMediaFiles(it, secureDelete = secure) }
+        items.map { it.id }.chunked(500).forEach { chunk ->
+            dao.deleteMediaByIds(chunk)
+        }
     }
 
     suspend fun emptyTrash() = withContext(Dispatchers.IO) {
@@ -179,29 +179,32 @@ class VaultRepository(
     }
 
     suspend fun purgeExpiredTrash(): Int = withContext(Dispatchers.IO) {
-        val thirtyDaysAgo = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
-        val expired = dao.getExpiredTrash(thirtyDaysAgo)
-        expired.forEach { storage.deleteMediaFiles(it) }
-        dao.purgeExpiredTrash(thirtyDaysAgo)
+        val cutoff = TrashPolicy.cutoffTimestampMs()
+        val expired = dao.getExpiredTrash(cutoff)
+        val secure = prefs.getSnapshot().secureDeleteEnabled
+        expired.forEach { storage.deleteMediaFiles(it, secureDelete = secure) }
+        dao.purgeExpiredTrash(cutoff)
     }
 
-    suspend fun toggleFavorite(item: MediaItem) {
+    suspend fun toggleFavorite(item: MediaItem) = withContext(Dispatchers.IO) {
         dao.setFavorites(listOf(item.id), !item.isFavorite)
     }
 
-    suspend fun setFavorites(ids: List<Long>, favorite: Boolean) {
-        if (ids.isNotEmpty()) dao.setFavorites(ids, favorite)
+    suspend fun setFavorites(ids: List<Long>, favorite: Boolean) = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext
+        ids.chunked(500).forEach { chunk ->
+            dao.setFavorites(chunk, favorite)
+        }
     }
 
-    suspend fun moveMediaToAlbum(ids: List<Long>, albumId: Long?) {
-        if (ids.isNotEmpty()) dao.moveMediaToAlbum(ids, albumId)
+    suspend fun moveMediaToAlbum(ids: List<Long>, albumId: Long?) = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext
+        ids.chunked(500).forEach { chunk ->
+            dao.moveMediaToAlbum(chunk, albumId)
+        }
     }
 
-    suspend fun setMediaLocked(ids: List<Long>, locked: Boolean) {
-        if (ids.isNotEmpty()) dao.setMediaLocked(ids, locked)
-    }
-
-    suspend fun renameMedia(mediaId: Long, newName: String) {
+    suspend fun renameMedia(mediaId: Long, newName: String) = withContext(Dispatchers.IO) {
         dao.renameMedia(mediaId, newName.trim())
     }
 
@@ -218,15 +221,49 @@ class VaultRepository(
         }
     }
 
+    suspend fun addTagToMultipleMedia(mediaIds: List<Long>, tagRaw: String): Int = withContext(Dispatchers.IO) {
+        val clean = TagRules.normalizeTag(tagRaw)
+        if (clean.isEmpty() || mediaIds.isEmpty()) return@withContext 0
+        dao.insertTag(Tag(name = clean))
+        val tag = dao.getTagByName(clean)
+        var updatedCount = 0
+        for (mediaId in mediaIds) {
+            val existing = dao.getMediaById(mediaId) ?: continue
+            val currentTags = TagRules.parseTags(existing.tags)
+            if (clean in currentTags || currentTags.size >= TagRules.MAX_TAGS_PER_ITEM) continue
+            val nextTags = TagRules.normalizeTagList(currentTags + clean)
+            dao.updateMediaTags(mediaId, nextTags.joinToString(","))
+            if (tag != null) {
+                dao.insertMediaTagCrossRef(MediaTagCrossRef(mediaId = mediaId, tagId = tag.id))
+            }
+            updatedCount++
+        }
+        updatedCount
+    }
+
+    suspend fun removeTagFromMultipleMedia(mediaIds: List<Long>, tagRaw: String): Int = withContext(Dispatchers.IO) {
+        val clean = TagRules.normalizeTag(tagRaw)
+        if (clean.isEmpty() || mediaIds.isEmpty()) return@withContext 0
+        var updatedCount = 0
+        for (mediaId in mediaIds) {
+            val existing = dao.getMediaById(mediaId) ?: continue
+            val currentTags = TagRules.parseTags(existing.tags)
+            if (clean !in currentTags) continue
+            val nextTags = currentTags.filterNot { it == clean }
+            dao.updateMediaTags(mediaId, nextTags.joinToString(","))
+            dao.clearTagsForMedia(mediaId)
+            for (tName in nextTags) {
+                val t = dao.getTagByName(tName) ?: continue
+                dao.insertMediaTagCrossRef(MediaTagCrossRef(mediaId = mediaId, tagId = t.id))
+            }
+            updatedCount++
+        }
+        updatedCount
+    }
+
     suspend fun removeLocationData(item: MediaItem): MediaItem? = withContext(Dispatchers.IO) {
-        val result = metadataInspector.stripLocationData(item) ?: return@withContext null
-        val (newSize, newSha, _) = result
-        val updated = item.copy(
-            size = newSize,
-            hash = newSha,
-            gpsLat = null,
-            gpsLon = null
-        )
+        val secure = prefs.getSnapshot().secureDeleteEnabled
+        val updated = metadataInspector.stripLocationData(item, secureDelete = secure) ?: return@withContext null
         dao.updateMedia(updated)
         updated
     }
@@ -244,234 +281,207 @@ class VaultRepository(
         item: MediaItem,
         rotationDegrees: Float,
         flipHorizontal: Boolean,
+        flipVertical: Boolean = false,
         brightness: Float, // -100..100
-        contrast: Float,   // 0.5..2.0
-        saturation: Float, // 0..2.0
+        contrast: Float,   // -100..100
+        saturation: Float, // -100..100
         filter: EditFilter,
+        filterIntensity: Float = 1f,
         cropNormalized: RectF?, // 0..1
         overwriteOriginal: Boolean
     ): MediaItem? = withContext(Dispatchers.IO) {
-        val source = storage.mediaFileFor(item)
-        if (!source.exists() || item.type != MediaType.IMAGE) return@withContext null
-
-        val plainBytes = CryptoManager.openDecryptedInputStream(source).use { it.readBytes() }
-        val rawBmp = BitmapFactory.decodeByteArray(plainBytes, 0, plainBytes.size) ?: return@withContext null
-        val exifOrientation = runCatching {
-            ExifInterface(ByteArrayInputStream(plainBytes))
-                .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-        val exifMatrix = Matrix().apply {
-            when (exifOrientation) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
-                ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> preScale(-1f, 1f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> preScale(1f, -1f)
-            }
-        }
-        val originalBmp = if (!exifMatrix.isIdentity) {
-            Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, exifMatrix, true).also {
-                if (it != rawBmp) rawBmp.recycle()
-            }
-        } else rawBmp
-
-        val matrix = Matrix().apply {
-            if (flipHorizontal) postScale(-1f, 1f)
-            if (rotationDegrees != 0f) postRotate(rotationDegrees)
-        }
-        val transformed = Bitmap.createBitmap(originalBmp, 0, 0, originalBmp.width, originalBmp.height, matrix, true)
-
-        val cropped = if (cropNormalized != null) {
-            val l = (cropNormalized.left * transformed.width).toInt().coerceIn(0, transformed.width - 1)
-            val t = (cropNormalized.top * transformed.height).toInt().coerceIn(0, transformed.height - 1)
-            val w = (cropNormalized.width() * transformed.width).toInt().coerceIn(1, transformed.width - l)
-            val h = (cropNormalized.height() * transformed.height).toInt().coerceIn(1, transformed.height - t)
-            Bitmap.createBitmap(transformed, l, t, w, h)
-        } else transformed
-
-        val resultBmp = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(resultBmp)
-        val cm = ColorMatrix()
-
-        // Saturation
-        val satMatrix = ColorMatrix().apply { setSaturation(saturation) }
-        cm.postConcat(satMatrix)
-
-        // Contrast & Brightness
-        val translate = brightness * 2.55f + (1f - contrast) * 128f
-        val bcMatrix = ColorMatrix(
-            floatArrayOf(
-                contrast, 0f, 0f, 0f, translate,
-                0f, contrast, 0f, 0f, translate,
-                0f, 0f, contrast, 0f, translate,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-        cm.postConcat(bcMatrix)
-
-        // Preset filters
-        when (filter) {
-            EditFilter.NONE -> Unit
-            EditFilter.MONOCHROME -> cm.postConcat(ColorMatrix().apply { setSaturation(0f) })
-            EditFilter.WARM_FILM -> cm.postConcat(
-                ColorMatrix(
-                    floatArrayOf(
-                        1.12f, 0f, 0f, 0f, 10f,
-                        0f, 1.03f, 0f, 0f, 4f,
-                        0f, 0f, 0.88f, 0f, -6f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-            )
-            EditFilter.VIVID -> cm.postConcat(
-                ColorMatrix(
-                    floatArrayOf(
-                        1.15f, 0f, 0.1f, 0f, 0f,
-                        0f, 1.15f, 0f, 0f, 4f,
-                        0.08f, 0f, 1.25f, 0f, 12f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-            )
-            EditFilter.MIDNIGHT -> cm.postConcat(
-                ColorMatrix(
-                    floatArrayOf(
-                        0.85f, 0f, 0f, 0f, -8f,
-                        0f, 0.92f, 0f, 0f, -4f,
-                        0f, 0f, 1.18f, 0f, 16f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-            )
-            EditFilter.FADED -> cm.postConcat(
-                ColorMatrix(
-                    floatArrayOf(
-                        0.86f, 0f, 0f, 0f, 22f,
-                        0f, 0.86f, 0f, 0f, 20f,
-                        0f, 0f, 0.86f, 0f, 24f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-            )
-            EditFilter.CRISP -> cm.postConcat(
-                ColorMatrix(
-                    floatArrayOf(
-                        1.22f, 0f, 0f, 0f, -18f,
-                        0f, 1.22f, 0f, 0f, -18f,
-                        0f, 0f, 1.22f, 0f, -18f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-            )
-        }
-
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(cm)
-        }
-        canvas.drawBitmap(cropped, 0f, 0f, paint)
-
-        if (cropped != originalBmp) cropped.recycle()
-        if (transformed != cropped) transformed.recycle()
-        originalBmp.recycle()
-
+        val access = storage.fileAccess
+        if (!access.exists(item) || item.type != MediaType.IMAGE) return@withContext null
         val settings = prefs.getSnapshot()
-        val targetUuid = if (overwriteOriginal) item.uuid else UUID.randomUUID().toString()
-        val preservePng = item.extension.equals("png", ignoreCase = true)
-        val outExt = if (preservePng) "png" else "jpg"
-        val outMime = if (preservePng) "image/png" else "image/jpeg"
-        val tempFile = File(context.cacheDir, "edit_$targetUuid.$outExt")
-        FileOutputStream(tempFile).use { fos ->
-            if (preservePng) {
-                resultBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-            } else {
-                resultBmp.compress(Bitmap.CompressFormat.JPEG, 96, fos)
-            }
+        val targetMode = when {
+            settings.encryptFilesAtRest -> com.example.data.db.StorageMode.AES
+            settings.shieldStorageEnabled -> com.example.data.db.StorageMode.SHIELD
+            else -> com.example.data.db.StorageMode.PLAIN
         }
-        resultBmp.recycle()
 
-        // Preserve EXIF tags from original source unless stripLocationOnImport is enabled
-        if (!preservePng) {
-            val tempOrigExif = if (item.encrypted) {
-                File(context.cacheDir, "exif_src_${UUID.randomUUID()}.${item.extension.ifBlank { "jpg" }}").also { tmp ->
-                    runCatching { CryptoManager.decryptFileToTempFile(source, tmp) }
+        val tempPlainSource = access.createOpaqueWorkTempFile(item.extension.ifBlank { "jpg" })
+        var tempEditOut: File? = null
+        try {
+            access.openInputStream(item).use { ins ->
+                FileOutputStream(tempPlainSource).use { fos -> ins.copyTo(fos, 65_536) }
+            }
+
+            var originalBmp: Bitmap? = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val src = ImageDecoder.createSource(tempPlainSource)
+                originalBmp = runCatching {
+                    ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                }.getOrNull()
+            }
+
+            if (originalBmp == null) {
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
                 }
-            } else null
-            try {
-                val exifSrcPath = (tempOrigExif ?: source).absolutePath
+                val rawBmp = BitmapFactory.decodeFile(tempPlainSource.absolutePath, opts)
+                    ?: return@withContext null
+                val exifOrientation = runCatching {
+                    ExifInterface(tempPlainSource.absolutePath)
+                        .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+                originalBmp = OriginalImageDecoder.rotateBitmapByExif(rawBmp, exifOrientation)
+            }
+
+            val matrix = Matrix().apply {
+                val sx = if (flipHorizontal) -1f else 1f
+                val sy = if (flipVertical) -1f else 1f
+                if (sx != 1f || sy != 1f) postScale(sx, sy)
+                if (rotationDegrees != 0f) postRotate(rotationDegrees)
+            }
+            val transformed = if (!matrix.isIdentity) {
+                Bitmap.createBitmap(originalBmp, 0, 0, originalBmp.width, originalBmp.height, matrix, true).also {
+                    if (it != originalBmp) originalBmp.recycle()
+                }
+            } else originalBmp
+
+            val cropped = if (cropNormalized != null) {
+                val l = (cropNormalized.left * transformed.width).toInt().coerceIn(0, transformed.width - 1)
+                val t = (cropNormalized.top * transformed.height).toInt().coerceIn(0, transformed.height - 1)
+                val w = (cropNormalized.width() * transformed.width).toInt().coerceIn(1, transformed.width - l)
+                val h = (cropNormalized.height() * transformed.height).toInt().coerceIn(1, transformed.height - t)
+                Bitmap.createBitmap(transformed, l, t, w, h).also {
+                    if (it != transformed) transformed.recycle()
+                }
+            } else transformed
+
+            val resultBmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && cropped.colorSpace != null) {
+                Bitmap.createBitmap(
+                    cropped.width,
+                    cropped.height,
+                    Bitmap.Config.ARGB_8888,
+                    cropped.hasAlpha(),
+                    cropped.colorSpace!!
+                )
+            } else {
+                Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
+            }
+            val canvas = Canvas(resultBmp)
+            val cmArray = EditorColorMath.buildColorMatrixArray(
+                brightnessSlider = brightness,
+                contrastSlider = contrast,
+                saturationSlider = saturation,
+                filter = filter,
+                filterIntensity = filterIntensity
+            )
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(ColorMatrix(cmArray))
+            }
+            canvas.drawBitmap(cropped, 0f, 0f, paint)
+            cropped.recycle()
+
+            val targetUuid = if (overwriteOriginal) item.uuid else UUID.randomUUID().toString()
+            val srcExt = item.extension.lowercase()
+            val preservePng = srcExt == "png"
+            val preserveWebp = srcExt == "webp"
+            val outExt = when {
+                preservePng -> "png"
+                preserveWebp -> "webp"
+                else -> "jpg"
+            }
+            val outMime = when {
+                preservePng -> "image/png"
+                preserveWebp -> "image/webp"
+                else -> "image/jpeg"
+            }
+            val tempFile = access.createOpaqueWorkTempFile(outExt).also { tempEditOut = it }
+            FileOutputStream(tempFile).use { fos ->
+                when {
+                    preservePng -> resultBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                    preserveWebp -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            resultBmp.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, fos)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            resultBmp.compress(Bitmap.CompressFormat.WEBP, 100, fos)
+                        }
+                    }
+                    else -> resultBmp.compress(Bitmap.CompressFormat.JPEG, 95, fos)
+                }
+            }
+            resultBmp.recycle()
+
+            if (!preservePng) {
                 MediaMetadataInspector.copyPreserveExif(
-                    sourcePath = exifSrcPath,
+                    sourcePath = tempPlainSource.absolutePath,
                     destPath = tempFile.absolutePath,
                     stripGps = settings.stripLocationOnImport
                 )
-            } finally {
-                tempOrigExif?.delete()
             }
-        }
 
-        val sha = storage.computeSha256(tempFile)
-        if (overwriteOriginal) {
-            storage.deleteThumbTiers(targetUuid)
-        }
-        val meta = storage.processMediaFile(
-            plainTempFile = tempFile,
-            uuid = targetUuid,
-            mime = outMime,
-            type = MediaType.IMAGE,
-            extension = outExt,
-            encryptThumb = settings.encryptFilesAtRest || settings.secureCache,
-            thumbQuality = settings.effectiveThumbQuality,
-            stripGps = settings.stripLocationOnImport,
-            smartTagsEnabled = settings.smartTagsEnabled
-        )
-
-        val destFile = storage.mediaFileByUuid(targetUuid, outExt, settings.encryptFilesAtRest)
-        val plainSize = tempFile.length()
-        if (settings.encryptFilesAtRest) {
-            FileInputStream(tempFile).use { CryptoManager.encryptStreamToFile(it, destFile, plainSize) }
-            tempFile.delete()
-        } else {
-            tempFile.copyTo(destFile, overwrite = true)
-            tempFile.delete()
-        }
-        if (overwriteOriginal && destFile.absolutePath != source.absolutePath && source.exists()) {
-            source.delete()
-        }
-
-        val updated = if (overwriteOriginal) {
-            item.copy(
-                mime = outMime,
-                extension = outExt,
-                size = plainSize,
-                width = meta.width,
-                height = meta.height,
-                hash = sha,
-                phash = meta.phash,
-                dominantColor = meta.dominantColor,
-                paletteJson = meta.paletteJson,
-                encrypted = settings.encryptFilesAtRest
-            ).also { dao.updateMedia(it) }
-        } else {
-            val baseName = item.originalName.substringBeforeLast('.')
-            val newItem = item.copy(
-                id = 0,
+            if (overwriteOriginal) {
+                storage.deleteThumbTiers(targetUuid, secureDelete = settings.secureDeleteEnabled)
+            }
+            val meta = storage.processMediaFile(
+                plainTempFile = tempFile,
                 uuid = targetUuid,
-                originalName = "${baseName}_edited.$outExt",
                 mime = outMime,
+                type = MediaType.IMAGE,
                 extension = outExt,
-                size = plainSize,
-                width = meta.width,
-                height = meta.height,
-                dateImported = System.currentTimeMillis(),
-                hash = sha,
-                phash = meta.phash,
-                dominantColor = meta.dominantColor,
-                paletteJson = meta.paletteJson,
-                encrypted = settings.encryptFilesAtRest
+                encryptThumb = settings.encryptFilesAtRest || settings.secureCache,
+                thumbQuality = settings.effectiveThumbQuality,
+                stripGps = settings.stripLocationOnImport,
+                smartTagsEnabled = settings.smartTagsEnabled
             )
-            val id = dao.insertMedia(newItem)
-            newItem.copy(id = id)
+
+            val oldSource = access.resolveExistingMediaFile(item)
+            val written = access.writePlainFileToTargetModeAtomic(tempFile, targetMode)
+            if (overwriteOriginal && oldSource != null && oldSource.absolutePath != written.file.absolutePath) {
+                access.secureDeleteFile(oldSource, settings.secureDeleteEnabled)
+            }
+
+            if (overwriteOriginal) {
+                item.copy(
+                    mime = outMime,
+                    extension = outExt,
+                    size = written.plainSize,
+                    width = meta.width,
+                    height = meta.height,
+                    hash = written.sha256,
+                    phash = meta.phash,
+                    dominantColor = meta.dominantColor,
+                    paletteJson = meta.paletteJson,
+                    encrypted = targetMode == com.example.data.db.StorageMode.AES,
+                    storageMode = targetMode,
+                    shieldSeed = written.shieldSeed,
+                    shieldRegion = written.shieldRegion,
+                    physicalName = written.physicalName
+                ).also { dao.updateMedia(it) }
+            } else {
+                val baseName = item.originalName.substringBeforeLast('.')
+                val newItem = item.copy(
+                    id = 0,
+                    uuid = targetUuid,
+                    originalName = "${baseName}_edited.$outExt",
+                    mime = outMime,
+                    extension = outExt,
+                    size = written.plainSize,
+                    width = meta.width,
+                    height = meta.height,
+                    dateImported = System.currentTimeMillis(),
+                    hash = written.sha256,
+                    phash = meta.phash,
+                    dominantColor = meta.dominantColor,
+                    paletteJson = meta.paletteJson,
+                    encrypted = targetMode == com.example.data.db.StorageMode.AES,
+                    storageMode = targetMode,
+                    shieldSeed = written.shieldSeed,
+                    shieldRegion = written.shieldRegion,
+                    physicalName = written.physicalName
+                )
+                val id = dao.insertMedia(newItem)
+                newItem.copy(id = id)
+            }
+        } finally {
+            access.secureDeleteFile(tempPlainSource, settings.secureDeleteEnabled)
+            tempEditOut?.let { access.secureDeleteFile(it, settings.secureDeleteEnabled) }
         }
-        updated
     }
 
     suspend fun exportCollageBitmap(
@@ -525,54 +535,59 @@ class VaultRepository(
         }
 
         val uuid = UUID.randomUUID().toString()
-        val tempFile = File(context.cacheDir, "collage_$uuid.jpg")
-        FileOutputStream(tempFile).use { outBmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-        outBmp.recycle()
-
+        val access = storage.fileAccess
         val settings = prefs.getSnapshot()
-        val sha = storage.computeSha256(tempFile)
-        val meta = storage.processMediaFile(
-            plainTempFile = tempFile,
-            uuid = uuid,
-            mime = "image/jpeg",
-            type = MediaType.IMAGE,
-            extension = "jpg",
-            encryptThumb = settings.encryptFilesAtRest || settings.secureCache,
-            thumbQuality = settings.effectiveThumbQuality,
-            stripGps = false,
-            smartTagsEnabled = true
-        )
-        val dest = storage.mediaFileByUuid(uuid, "jpg", settings.encryptFilesAtRest)
-        val size = tempFile.length()
-        if (settings.encryptFilesAtRest) {
-            FileInputStream(tempFile).use { CryptoManager.encryptStreamToFile(it, dest, size) }
-            tempFile.delete()
-        } else {
-            tempFile.copyTo(dest, overwrite = true)
-            tempFile.delete()
+        val targetMode = when {
+            settings.encryptFilesAtRest -> com.example.data.db.StorageMode.AES
+            settings.shieldStorageEnabled -> com.example.data.db.StorageMode.SHIELD
+            else -> com.example.data.db.StorageMode.PLAIN
         }
+        val tempFile = access.createOpaqueWorkTempFile("jpg")
+        try {
+            FileOutputStream(tempFile).use { outBmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            outBmp.recycle()
 
-        val saved = MediaItem(
-            uuid = uuid,
-            originalName = "${album.name}_collage.jpg",
-            mime = "image/jpeg",
-            type = MediaType.IMAGE,
-            extension = "jpg",
-            size = size,
-            width = width,
-            height = height,
-            dateTaken = System.currentTimeMillis(),
-            dateImported = System.currentTimeMillis(),
-            albumId = album.id,
-            hash = sha,
-            phash = meta.phash,
-            tags = "collage,${album.name.lowercase()}",
-            dominantColor = meta.dominantColor,
-            paletteJson = meta.paletteJson,
-            encrypted = settings.encryptFilesAtRest
-        )
-        val id = dao.insertMedia(saved)
-        saved.copy(id = id)
+            val meta = storage.processMediaFile(
+                plainTempFile = tempFile,
+                uuid = uuid,
+                mime = "image/jpeg",
+                type = MediaType.IMAGE,
+                extension = "jpg",
+                encryptThumb = settings.encryptFilesAtRest || settings.secureCache,
+                thumbQuality = settings.effectiveThumbQuality,
+                stripGps = false,
+                smartTagsEnabled = true
+            )
+            val written = access.writePlainFileToTargetModeAtomic(tempFile, targetMode)
+
+            val saved = MediaItem(
+                uuid = uuid,
+                originalName = "${album.name}_collage.jpg",
+                mime = "image/jpeg",
+                type = MediaType.IMAGE,
+                extension = "jpg",
+                size = written.plainSize,
+                width = width,
+                height = height,
+                dateTaken = System.currentTimeMillis(),
+                dateImported = System.currentTimeMillis(),
+                albumId = album.id,
+                hash = written.sha256,
+                phash = meta.phash,
+                tags = "collage,${album.name.lowercase()}",
+                dominantColor = meta.dominantColor,
+                paletteJson = meta.paletteJson,
+                encrypted = targetMode == com.example.data.db.StorageMode.AES,
+                storageMode = targetMode,
+                shieldSeed = written.shieldSeed,
+                shieldRegion = written.shieldRegion,
+                physicalName = written.physicalName
+            )
+            val id = dao.insertMedia(saved)
+            saved.copy(id = id)
+        } finally {
+            access.secureDeleteFile(tempFile, settings.secureDeleteEnabled)
+        }
     }
 
     suspend fun runCleanupScan(): CleanupReport = withContext(Dispatchers.IO) {
@@ -621,24 +636,40 @@ class VaultRepository(
         enable: Boolean,
         onProgress: (Int, Int) -> Unit = { _, _ -> }
     ): Int = withContext(Dispatchers.IO) {
-        val all = dao.getAllMediaIncludingTrashedOnce().filter { it.encrypted != enable }
+        val access = storage.fileAccess
+        val settings = prefs.getSnapshot()
+        val targetMode = when {
+            enable -> com.example.data.db.StorageMode.AES
+            settings.shieldStorageEnabled -> com.example.data.db.StorageMode.SHIELD
+            else -> com.example.data.db.StorageMode.PLAIN
+        }
+        val all = dao.getAllMediaIncludingTrashedOnce().filter {
+            it.encrypted != enable || it.storageMode != targetMode || it.physicalName.isBlank()
+        }
         val total = all.size
         var converted = 0
         for ((idx, item) in all.withIndex()) {
             onProgress(idx + 1, total)
-            val oldFile = storage.mediaFileFor(item)
-            if (!oldFile.exists()) continue
-            val newFile = storage.mediaFileByUuid(item.uuid, item.extension, enable)
-            if (enable) {
-                val plainSize = CryptoManager.encryptFileInPlace(oldFile, newFile)
-                oldFile.delete()
-                dao.updateMedia(item.copy(encrypted = true, size = plainSize))
-            } else {
-                FileOutputStream(newFile).use { CryptoManager.decryptFileToStream(oldFile, it) }
-                oldFile.delete()
-                dao.updateMedia(item.copy(encrypted = false))
+            val oldFile = access.resolveExistingMediaFile(item) ?: continue
+            val written = access.openInputStream(item).use { ins ->
+                access.writeNewMediaFromStreamAtomic(
+                    input = ins,
+                    targetMode = targetMode
+                )
             }
-            storage.deleteThumbTiers(item.uuid)
+            dao.commitStorageMigrationRow(
+                id = item.id,
+                storageMode = written.storageMode,
+                shieldSeed = written.shieldSeed,
+                shieldRegion = written.shieldRegion,
+                physicalName = written.physicalName,
+                encrypted = enable,
+                size = written.plainSize.takeIf { it > 0L } ?: item.size
+            )
+            if (oldFile.absolutePath != written.file.absolutePath) {
+                access.secureDeleteFile(oldFile, settings.secureDeleteEnabled)
+            }
+            storage.deleteThumbTiers(item.uuid, secureDelete = settings.secureDeleteEnabled)
             converted++
         }
         prefs.setEncryptFilesAtRest(enable)
@@ -646,15 +677,8 @@ class VaultRepository(
     }
 
     suspend fun resetEntireVault() = withContext(Dispatchers.IO) {
-        storage.mediaDir.deleteRecursively()
-        storage.thumbsDir.deleteRecursively()
-        storage.backgroundsDir.deleteRecursively()
-        storage.exportsDir.deleteRecursively()
-        storage.mediaDir.mkdirs()
-        storage.thumbsDir.mkdirs()
-        storage.backgroundsDir.mkdirs()
-        storage.exportsDir.mkdirs()
-        storage.clearShareAndCameraCache()
+        val secure = runCatching { prefs.getSnapshot().secureDeleteEnabled }.getOrDefault(true)
+        storage.fileAccess.wipeAllVaultStorage(secureDelete = secure)
         dao.wipeAllCollage()
         dao.wipeAllTags()
         dao.wipeAllMedia()
@@ -664,27 +688,28 @@ class VaultRepository(
 
     suspend fun createDownscaledBackgroundCopy(item: MediaItem): String? = withContext(Dispatchers.IO) {
         if (item.type != MediaType.IMAGE) return@withContext null
-        val source = storage.mediaFileFor(item)
-        if (!source.exists()) return@withContext null
-        val dest = File(storage.backgroundsDir, "bg_vault_${item.uuid}_${System.currentTimeMillis()}.jpg")
-        val tempPlain = if (item.encrypted) {
-            File(context.cacheDir, "bg_dec_${UUID.randomUUID()}.${item.extension.ifBlank { "jpg" }}").also { tmp ->
-                CryptoManager.decryptFileToTempFile(source, tmp)
-            }
-        } else null
+        val access = storage.fileAccess
+        if (!access.exists(item)) return@withContext null
+        val dest = File(storage.backgroundsDir, "bg_${com.example.data.security.ShieldScrambler.generateOpaqueHexName(12)}.jpg")
         try {
-            val plainFile = tempPlain ?: source
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(plainFile.absolutePath, opts)
-            val maxEdge = maxOf(opts.outWidth, opts.outHeight).coerceAtLeast(1)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            access.openProxyFd(item)?.use { pfd ->
+                BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, bounds)
+            } ?: access.openInputStream(item).use { s ->
+                BitmapFactory.decodeStream(s, null, bounds)
+            }
+            val maxEdge = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
             var inSample = 1
             while (maxEdge / (inSample * 2) >= 1440) {
                 inSample *= 2
             }
-            val decoded = BitmapFactory.decodeFile(
-                plainFile.absolutePath,
-                BitmapFactory.Options().apply { inSampleSize = inSample }
-            ) ?: return@withContext null
+            val decOpts = BitmapFactory.Options().apply { inSampleSize = inSample }
+            val decoded = access.openProxyFd(item)?.use { pfd ->
+                BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, decOpts)
+            } ?: access.openInputStream(item).use { s ->
+                BitmapFactory.decodeStream(s, null, decOpts)
+            } ?: return@withContext null
+
             val longEdge = maxOf(decoded.width, decoded.height)
             val scaled = if (longEdge > 1440) {
                 val ratio = 1440f / longEdge
@@ -698,20 +723,21 @@ class VaultRepository(
             FileOutputStream(dest).use { fos ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, 85, fos)
             }
+            access.setOwnerFilePermissions(dest)
             scaled.recycle()
             dest.absolutePath
         } catch (_: Exception) {
             null
-        } finally {
-            tempPlain?.delete()
         }
     }
 
     suspend fun copyCustomBackgroundImage(uri: Uri): String? = withContext(Dispatchers.IO) {
-        val dest = File(storage.backgroundsDir, "custom_bg_${System.currentTimeMillis()}.jpg")
+        val access = storage.fileAccess
+        val dest = File(storage.backgroundsDir, "bg_${com.example.data.security.ShieldScrambler.generateOpaqueHexName(12)}.jpg")
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(dest).use { output -> input.copyTo(output) }
         } ?: return@withContext null
+        access.setOwnerFilePermissions(dest)
         dest.absolutePath
     }
 }

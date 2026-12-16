@@ -223,6 +223,10 @@ object CryptoManager {
         return ChunkedDecryptInputStream(sourceFile, getOrCreateMasterKey())
     }
 
+    fun openEncryptedMediaDataSource(sourceFile: File): android.media.MediaDataSource {
+        return EncryptedRandomAccessMediaDataSource(sourceFile)
+    }
+
     /**
      * Password-based stream encryption for portable `.umbra` backup files.
      */
@@ -233,11 +237,15 @@ object CryptoManager {
         return SecretKeySpec(encoded, "AES")
     }
 
+    private const val BACKUP_MAGIC_V1 = 0x554D4242 // "UMBB"
+    private const val BACKUP_MAGIC_V2 = 0x554D4232 // "UMB2"
+
     fun encryptBackupStream(input: InputStream, output: OutputStream, password: String) {
         val salt = ByteArray(16).also { secureRandom.nextBytes(it) }
         val key = derivePasswordKey(password, salt)
+        val digest = MessageDigest.getInstance("SHA-256")
         val dos = DataOutputStream(output)
-        dos.writeInt(0x554D4242) // "UMBB"
+        dos.writeInt(BACKUP_MAGIC_V2)
         dos.write(salt)
         val buf = ByteArray(CHUNK_SIZE)
         while (true) {
@@ -248,39 +256,83 @@ object CryptoManager {
                 read += r
             }
             if (read <= 0) break
+            digest.update(buf, 0, read)
             val cipher = Cipher.getInstance(AES_GCM)
             cipher.init(Cipher.ENCRYPT_MODE, key)
             val iv = cipher.iv
             val enc = cipher.doFinal(buf, 0, read)
+            dos.writeByte(1) // data chunk marker
             dos.write(iv)
             dos.writeInt(enc.size)
             dos.write(enc)
         }
+        dos.writeByte(0) // EOF marker followed by plaintext SHA-256 checksum
+        dos.write(digest.digest())
         dos.flush()
     }
 
     fun decryptBackupStream(input: InputStream, output: OutputStream, password: String) {
         val dis = DataInputStream(input)
         val magic = dis.readInt()
-        if (magic != 0x554D4242) throw IOException("Invalid .umbra backup format")
-        val salt = ByteArray(16)
-        dis.readFully(salt)
-        val key = derivePasswordKey(password, salt)
-        while (true) {
-            val iv = ByteArray(IV_BYTES)
-            try {
-                dis.readFully(iv)
-            } catch (_: EOFException) {
-                break
+        when (magic) {
+            BACKUP_MAGIC_V2 -> {
+                val salt = ByteArray(16)
+                dis.readFully(salt)
+                val key = derivePasswordKey(password, salt)
+                val digest = MessageDigest.getInstance("SHA-256")
+                var sawEofMarker = false
+                while (true) {
+                    val marker = dis.readByte().toInt()
+                    if (marker == 0) {
+                        sawEofMarker = true
+                        break
+                    }
+                    if (marker != 1) throw IOException("Corrupted .umbra backup chunk marker")
+                    val iv = ByteArray(IV_BYTES)
+                    dis.readFully(iv)
+                    val encLen = dis.readInt()
+                    if (encLen <= GCM_TAG_BYTES || encLen > CHUNK_SIZE + GCM_TAG_BYTES + 64) {
+                        throw IOException("Invalid .umbra backup chunk length")
+                    }
+                    val enc = ByteArray(encLen)
+                    dis.readFully(enc)
+                    val cipher = Cipher.getInstance(AES_GCM)
+                    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+                    val plain = cipher.doFinal(enc)
+                    digest.update(plain)
+                    output.write(plain)
+                }
+                if (!sawEofMarker) throw IOException("Truncated .umbra backup stream")
+                val expectedSha = ByteArray(32)
+                dis.readFully(expectedSha)
+                val actualSha = digest.digest()
+                if (!MessageDigest.isEqual(actualSha, expectedSha)) {
+                    throw IOException("Backup EOF checksum verification failed")
+                }
+                output.flush()
             }
-            val encLen = dis.readInt()
-            val enc = ByteArray(encLen)
-            dis.readFully(enc)
-            val cipher = Cipher.getInstance(AES_GCM)
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-            output.write(cipher.doFinal(enc))
+            BACKUP_MAGIC_V1 -> {
+                val salt = ByteArray(16)
+                dis.readFully(salt)
+                val key = derivePasswordKey(password, salt)
+                while (true) {
+                    val iv = ByteArray(IV_BYTES)
+                    try {
+                        dis.readFully(iv)
+                    } catch (_: EOFException) {
+                        break
+                    }
+                    val encLen = dis.readInt()
+                    val enc = ByteArray(encLen)
+                    dis.readFully(enc)
+                    val cipher = Cipher.getInstance(AES_GCM)
+                    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+                    output.write(cipher.doFinal(enc))
+                }
+                output.flush()
+            }
+            else -> throw IOException("Invalid .umbra backup format")
         }
-        output.flush()
     }
 
     private class ChunkedDecryptInputStream(
@@ -427,6 +479,66 @@ object CryptoManager {
                     transferEnded()
                 }
             }
+        }
+    }
+
+    private class EncryptedRandomAccessMediaDataSource(
+        file: File
+    ) : android.media.MediaDataSource() {
+        private val raf = RandomAccessFile(file, "r")
+        private val chunkSize: Int
+        private val plainSize: Long
+        private var cachedChunkIndex: Long = -1L
+        private var cachedChunk: ByteArray = ByteArray(0)
+
+        init {
+            val magic = raf.readInt()
+            if (magic != MAGIC) throw IOException("Not an encrypted UMBRA file")
+            chunkSize = raf.readInt()
+            plainSize = raf.readLong()
+        }
+
+        @Synchronized
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (position < 0L || position >= plainSize) return -1
+            if (size <= 0) return 0
+            val totalAvail = minOf(size.toLong(), plainSize - position).toInt()
+            var copied = 0
+            var pos = position
+            while (copied < totalAvail) {
+                val chunkIndex = pos / chunkSize
+                if (chunkIndex != cachedChunkIndex) {
+                    val stride = IV_BYTES.toLong() + 4L + chunkSize.toLong() + GCM_TAG_BYTES.toLong()
+                    raf.seek(HEADER_BYTES.toLong() + chunkIndex * stride)
+                    val iv = ByteArray(IV_BYTES)
+                    raf.readFully(iv)
+                    val cipherLen = raf.readInt()
+                    val cipherBytes = ByteArray(cipherLen)
+                    raf.readFully(cipherBytes)
+                    val cipher = Cipher.getInstance(AES_GCM)
+                    cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+                    cachedChunk = cipher.doFinal(cipherBytes)
+                    cachedChunkIndex = chunkIndex
+                }
+                val inChunk = (pos % chunkSize).toInt()
+                val chunkAvail = cachedChunk.size - inChunk
+                if (chunkAvail <= 0) break
+                val step = minOf(totalAvail - copied, chunkAvail)
+                System.arraycopy(cachedChunk, inChunk, buffer, offset + copied, step)
+                copied += step
+                pos += step
+            }
+            return if (copied > 0) copied else -1
+        }
+
+        @Synchronized
+        override fun getSize(): Long = plainSize
+
+        @Synchronized
+        override fun close() {
+            cachedChunk = ByteArray(0)
+            cachedChunkIndex = -1L
+            raf.close()
         }
     }
 }

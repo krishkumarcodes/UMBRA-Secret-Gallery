@@ -34,20 +34,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +80,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -156,7 +162,12 @@ fun VaultVideoPlayerPage(
     onPagerDragEnd: (Float) -> Unit,
     onVerticalDismissDrag: (Float) -> Unit,
     onVerticalDismissEnd: (Float, Float) -> Unit,
+    onVerticalPanelDragStart: () -> Unit = {},
+    onVerticalPanelDrag: (Float) -> Unit = {},
+    onVerticalPanelDragEnd: (Float, Float) -> Unit = { _, _ -> },
     onVerticalPanelSwipeUp: () -> Unit,
+    topGuardPx: Float = 0f,
+    bottomChromeGuardPx: Float = 0f,
     onExportVideo: () -> Unit,
     onEnterPip: () -> Unit
 ) {
@@ -199,7 +210,21 @@ fun VaultVideoPlayerPage(
     val currentOnPagerEnd by rememberUpdatedState(onPagerDragEnd)
     val currentOnDismissDrag by rememberUpdatedState(onVerticalDismissDrag)
     val currentOnDismissEnd by rememberUpdatedState(onVerticalDismissEnd)
+    val currentOnPanelDragStart by rememberUpdatedState(onVerticalPanelDragStart)
+    val currentOnPanelDrag by rememberUpdatedState(onVerticalPanelDrag)
+    val currentOnPanelDragEnd by rememberUpdatedState(onVerticalPanelDragEnd)
     val currentOnPanelSwipeUp by rememberUpdatedState(onVerticalPanelSwipeUp)
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE || event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                if (exoPlayer.isPlaying) exoPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val subtitleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -241,10 +266,8 @@ fun VaultVideoPlayerPage(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        val slopPx = with(density) { 12.dp.toPx() }
-        val bottomGuardPx = with(density) { 24.dp.toPx() }
-        val panelTriggerPx = with(density) { 80.dp.toPx() }
-        val panelVelPx = with(density) { 450.dp.toPx() }
+        val slopPx = with(density) { 8.dp.toPx() }
+        val bottomGuardPx = max(with(density) { 24.dp.toPx() }, bottomChromeGuardPx)
 
         LaunchedEffect(item.id) {
             zoomState.minScale = 1f
@@ -255,10 +278,10 @@ fun VaultVideoPlayerPage(
             return max(0f, boxW * (s - 1f) / 2f) to max(0f, boxH * (s - 1f) / 2f)
         }
 
-        val gestureMod = Modifier.pointerInput(item.id, isActivePage, settings.gestureBrightnessVolume) {
+        val gestureMod = Modifier.pointerInput(item.id, isActivePage, settings.gestureBrightnessVolume, topGuardPx, bottomGuardPx) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                if (down.position.y > size.height - bottomGuardPx) return@awaitEachGesture
+                if (down.position.y < topGuardPx || down.position.y > size.height - bottomGuardPx) return@awaitEachGesture
                 activeAnimJob?.cancel()
 
                 val center = Offset(size.width / 2f, size.height / 2f)
@@ -270,7 +293,6 @@ fun VaultVideoPlayerPage(
                 var cumDx = 0f
                 var cumDy = 0f
                 var wasMultiTouch = false
-                var panelTriggered = false
 
                 while (true) {
                     val event = awaitPointerEvent()
@@ -311,14 +333,9 @@ fun VaultVideoPlayerPage(
                                     zoomState.isInteracting = false
                                 }
                             }
-                            VideoGestureAxis.HORIZ_PAGER -> currentOnPagerEnd(vel.x)
+                            VideoGestureAxis.HORIZ_PAGER -> if (zoomState.isZoomed) currentOnPagerEnd(vel.x)
                             VideoGestureAxis.VERT_DISMISS -> currentOnDismissEnd(cumDy.coerceAtLeast(0f), vel.y)
-                            VideoGestureAxis.VERT_PANEL -> {
-                                if (!panelTriggered && (-cumDy > panelTriggerPx || vel.y < -panelVelPx)) {
-                                    panelTriggered = true
-                                    currentOnPanelSwipeUp()
-                                }
-                            }
+                            VideoGestureAxis.VERT_PANEL -> currentOnPanelDragEnd((-cumDy).coerceAtLeast(0f), vel.y)
                             VideoGestureAxis.VERT_BRIGHTNESS, VideoGestureAxis.VERT_VOLUME -> {
                                 gestureHudText = null
                             }
@@ -430,21 +447,25 @@ fun VaultVideoPlayerPage(
                                     VideoGestureAxis.PAN
                                 }
                             } else {
-                                if (abs(cumDy) > abs(cumDx) * 1.2f) {
+                                if (abs(cumDy) > abs(cumDx) * 1.5f) {
                                     val xFrac = down.position.x / size.width.toFloat().coerceAtLeast(1f)
                                     when {
                                         settings.gestureBrightnessVolume && xFrac < 0.30f -> VideoGestureAxis.VERT_BRIGHTNESS
                                         settings.gestureBrightnessVolume && xFrac > 0.70f -> VideoGestureAxis.VERT_VOLUME
                                         cumDy > 0f -> VideoGestureAxis.VERT_DISMISS
-                                        else -> VideoGestureAxis.VERT_PANEL
+                                        else -> {
+                                            currentOnPanelDragStart()
+                                            VideoGestureAxis.VERT_PANEL
+                                        }
                                     }
                                 } else {
-                                    currentOnPagerStart()
                                     VideoGestureAxis.HORIZ_PAGER
+                                    break
                                 }
                             }
-                            if (axis == VideoGestureAxis.HORIZ_PAGER) currentOnPagerDrag(cumDx)
+                            if (axis == VideoGestureAxis.HORIZ_PAGER && zoomState.isZoomed) currentOnPagerDrag(cumDx)
                             if (axis == VideoGestureAxis.VERT_DISMISS) currentOnDismissDrag(cumDy.coerceAtLeast(0f))
+                            if (axis == VideoGestureAxis.VERT_PANEL) currentOnPanelDrag((-cumDy).coerceAtLeast(0f))
                             change.consume()
                         }
                     } else {
@@ -466,18 +487,17 @@ fun VaultVideoPlayerPage(
                                 change.consume()
                             }
                             VideoGestureAxis.HORIZ_PAGER -> {
-                                currentOnPagerDrag(delta.x)
-                                change.consume()
+                                if (zoomState.isZoomed) {
+                                    currentOnPagerDrag(delta.x)
+                                    change.consume()
+                                }
                             }
                             VideoGestureAxis.VERT_DISMISS -> {
                                 currentOnDismissDrag(cumDy.coerceAtLeast(0f))
                                 change.consume()
                             }
                             VideoGestureAxis.VERT_PANEL -> {
-                                if (!panelTriggered && -cumDy > panelTriggerPx) {
-                                    panelTriggered = true
-                                    currentOnPanelSwipeUp()
-                                }
+                                currentOnPanelDrag((-cumDy).coerceAtLeast(0f))
                                 change.consume()
                             }
                             VideoGestureAxis.VERT_BRIGHTNESS -> {
@@ -683,6 +703,7 @@ fun VaultVideoPlayerPage(
         }
 
         // Video Controls Bar sitting cleanly in the dial-slider slot above the viewer dock (§5 & §8)
+        val isCompactLandscape = LocalConfiguration.current.screenHeightDp < 480
         AnimatedVisibility(
             visible = isActivePage && chromeVisible && playbackError == null,
             enter = fadeIn(tween(if (theme.reduceMotion) 0 else 120)),
@@ -690,7 +711,8 @@ fun VaultVideoPlayerPage(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 88.dp)
+                .displayCutoutPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = if (isCompactLandscape) 72.dp else 88.dp)
         ) {
             val panelShape = RoundedCornerShape(22.dp)
             val panelBorder = remember(theme.isDark) {
@@ -700,6 +722,7 @@ fun VaultVideoPlayerPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 620.dp)
                     .clip(panelShape)
                     .background(theme.surface.copy(alpha = 0.92f), panelShape)
                     .border(BorderStroke(1.dp, panelBorder), panelShape)
@@ -736,10 +759,9 @@ fun VaultVideoPlayerPage(
                     val shownPos = if (isScrubbingSeek) scrubPosMs else currentPosMs
                     Text(
                         text = FormatUtils.formatDuration(shownPos),
-                        fontFamily = SoraFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                        color = theme.textPrimary
+                        style = UmbraTextStyles.NumeralsTabularM,
+                        color = theme.textPrimary,
+                        maxLines = 1
                     )
 
                     UmbraSlider(
@@ -763,10 +785,9 @@ fun VaultVideoPlayerPage(
 
                     Text(
                         text = FormatUtils.formatDuration(durationMs),
-                        fontFamily = SoraFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                        color = theme.textSecondary
+                        style = UmbraTextStyles.NumeralsTabularM,
+                        color = theme.textSecondary,
+                        maxLines = 1
                     )
 
                     GlassCircleButton(
@@ -791,7 +812,10 @@ fun VaultVideoPlayerPage(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
-                        modifier = Modifier.onGloballyPositioned { speedButtonBounds = it.boundsInRoot() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .onGloballyPositioned { speedButtonBounds = it.boundsInRoot() },
                         onClick = {
                             val speeds = listOf(0.25f, 0.5f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
                             overlay.showPopupMenu(
@@ -814,16 +838,19 @@ fun VaultVideoPlayerPage(
                     ) {
                         Text(
                             text = "${speed}x",
-                            fontFamily = SoraFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            color = theme.textPrimary
+                            style = UmbraTextStyles.NumeralsTabularM.copy(fontWeight = FontWeight.SemiBold),
+                            color = theme.textPrimary,
+                            maxLines = 1
                         )
                     }
-                    TextButton(onClick = {
-                        loop = !loop
-                        exoPlayer.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-                    }) {
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        onClick = {
+                            loop = !loop
+                            exoPlayer.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                        }
+                    ) {
                         PhIcon(
                             UmbraIcons.Repeat,
                             "Loop",
@@ -831,7 +858,11 @@ fun VaultVideoPlayerPage(
                             modifier = Modifier.size(16.dp)
                         )
                     }
-                    TextButton(onClick = { subtitleLauncher.launch(arrayOf("application/x-subrip", "text/vtt", "*/*")) }) {
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        onClick = { subtitleLauncher.launch(arrayOf("application/x-subrip", "text/vtt", "*/*")) }
+                    ) {
                         PhIcon(
                             UmbraIcons.Subtitles,
                             "Subtitles",
@@ -840,7 +871,10 @@ fun VaultVideoPlayerPage(
                         )
                     }
                     TextButton(
-                        modifier = Modifier.onGloballyPositioned { audioButtonBounds = it.boundsInRoot() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .onGloballyPositioned { audioButtonBounds = it.boundsInRoot() },
                         onClick = {
                             val audioGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                             val menuItems = if (audioGroups.isEmpty()) {
@@ -879,29 +913,42 @@ fun VaultVideoPlayerPage(
                     ) {
                         PhIcon(UmbraIcons.Waveform, "Audio track", tint = theme.textSecondary, modifier = Modifier.size(16.dp))
                     }
-                    TextButton(onClick = {
-                        zoomMode = when (zoomMode) {
-                            AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        onClick = {
+                            zoomMode = when (zoomMode) {
+                                AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
                         }
-                    }) {
+                    ) {
                         Text(
                             text = if (zoomMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) "Fill" else "Fit",
                             style = UmbraTextStyles.Caption,
-                            color = theme.textPrimary
+                            color = theme.textPrimary,
+                            maxLines = 1
                         )
                     }
-                    TextButton(onClick = {
-                        isLandscape = !isLandscape
-                        activity?.requestedOrientation = if (isLandscape) {
-                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        } else {
-                            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        onClick = {
+                            isLandscape = !isLandscape
+                            activity?.requestedOrientation = if (isLandscape) {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            }
                         }
-                    }) {
+                    ) {
                         PhIcon(UmbraIcons.ArrowsOut, "Fullscreen", tint = theme.textSecondary, modifier = Modifier.size(16.dp))
                     }
-                    TextButton(onClick = onEnterPip) {
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        onClick = onEnterPip
+                    ) {
                         PhIcon(UmbraIcons.PictureInPicture, "Picture-in-picture", tint = theme.textSecondary, modifier = Modifier.size(16.dp))
                     }
                 }

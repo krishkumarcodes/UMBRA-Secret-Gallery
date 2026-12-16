@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,15 +54,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,64 +77,73 @@ import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
+import com.example.R
 import com.example.data.db.AlbumWithStats
 import com.example.data.db.MediaItem
-import com.example.data.db.MediaType
 import com.example.data.prefs.GridViewMode
+import com.example.data.vault.VaultSortComparators
+import com.example.data.vault.VaultSortKey
 import com.example.ui.components.AppCircleButton
 import com.example.ui.components.AppSurface
 import com.example.ui.components.AppSurfaceTone
+import com.example.ui.components.BatchAlbumCoverPickerSheet
+import com.example.ui.components.BatchExportDialog
+import com.example.ui.components.BatchMoveToAlbumSheet
+import com.example.ui.components.BatchTagsSheet
+import com.example.ui.components.CoachMarkTooltip
 import com.example.ui.components.CollectionHeader
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FormatUtils
-import com.example.ui.components.GlassCircleButton
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.LocalOverlayController
 import com.example.ui.components.LocalUmbraHaptics
 import com.example.ui.components.MediaThumbnailBox
 import com.example.ui.components.OverlayBottomSheet
 import com.example.ui.components.PhIcon
+import com.example.ui.components.SelectionActionDock
+import com.example.ui.components.SelectionTopBar
+import com.example.ui.components.TimelineGroupCheckButton
+import com.example.ui.components.TooltipPointerEdge
 import com.example.ui.components.UmbraGridPeekHost
 import com.example.ui.components.UmbraIcons
 import com.example.ui.components.UmbraMenuItem
 import com.example.ui.components.rememberGridPeekState
+import com.example.ui.components.rememberSaveableSelectedIds
 import com.example.ui.components.umbraGridInteractive
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.SoraFontFamily
 import com.example.ui.theme.UmbraTextStyles
+import com.example.ui.components.GridGestureStateMachine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-
-enum class MediaSortOption(val label: String) {
-    NEWEST("Newest first"),
-    OLDEST("Oldest first"),
-    NAME("Name A–Z"),
-    SIZE("Largest first"),
-    DATE_IMPORTED("Recently imported"),
-    TYPE("Type")
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GalleryScreen(
     title: String = "Gallery",
     media: List<MediaItem>,
-    pagedMediaProvider: ((MediaSortOption) -> Flow<PagingData<MediaItem>>)? = null,
+    pagedMediaProvider: ((VaultSortKey) -> Flow<PagingData<MediaItem>>)? = null,
     totalItemCountOverride: Int? = null,
     thumbVersion: Int = 0,
     albums: List<AlbumWithStats>,
+    allExistingTags: List<String> = emptyList(),
+    topTagNames: List<String> = emptyList(),
     initialMode: GridViewMode,
-    previewOnLongPress: Boolean = true,
+    sortKey: VaultSortKey = VaultSortKey.NEWEST,
+    onSortKeyChange: (VaultSortKey) -> Unit = {},
+    onViewModeChange: (GridViewMode) -> Unit = {},
+    initialPinchColumns: Int = 3,
+    onPinchColumnsChange: (Int) -> Unit = {},
     scrollToMediaId: Long? = null,
     scrollToNonce: Int = 0,
+    scrollToTopNonce: Int = 0,
+    selectionResetNonce: Int = 0,
     preservedSelectedIds: Set<Long>? = null,
     preservedSelectionNonce: Int = 0,
     showBackButton: Boolean = false,
     onBack: () -> Unit = {},
     onScrollDirectionChange: (Boolean) -> Unit,
+    onSelectionModeChange: (Boolean) -> Unit = {},
     onModalStateChange: (Boolean) -> Unit = {},
     onOpenMedia: (MediaItem, List<Long>) -> Unit,
     onCompareItems: (MediaItem, MediaItem) -> Unit = { _, _ -> },
@@ -136,12 +151,16 @@ fun GalleryScreen(
     onOpenSearch: () -> Unit,
     onImportClick: () -> Unit = {},
     onMoveToAlbum: (List<Long>, Long?) -> Unit,
+    onCreateAlbumAndMove: (List<Long>, String) -> Unit = { _, _ -> },
     onSetFavorites: (List<Long>, Boolean) -> Unit,
     onShareItems: (List<MediaItem>) -> Unit,
-    onExportItems: (List<MediaItem>) -> Unit,
+    onExportItems: (List<MediaItem>, Boolean) -> Unit,
     onDeleteItems: (List<Long>) -> Unit,
-    onLockItems: (List<Long>, Boolean) -> Unit,
-    onSetAsBackground: (MediaItem) -> Unit
+    onBulkAddTag: (List<Long>, String) -> Unit = { _, _ -> },
+    onSetAlbumCover: (Long, Long) -> Unit = { _, _ -> },
+    onSetAsBackground: (MediaItem) -> Unit = {},
+    showGalleryTip: Boolean = false,
+    onDismissGalleryTip: () -> Unit = {}
 ) {
     val theme = LocalUmbraTheme.current
     val overlay = LocalOverlayController.current
@@ -149,8 +168,10 @@ fun GalleryScreen(
     val scope = rememberCoroutineScope()
     val peekState = rememberGridPeekState()
 
-    var sortOption by remember { mutableStateOf(MediaSortOption.NEWEST) }
-    var viewMode by remember(initialMode) {
+    var localSortKey by rememberSaveable(sortKey) { mutableStateOf(sortKey) }
+    LaunchedEffect(sortKey) { localSortKey = sortKey }
+
+    var viewMode by rememberSaveable(initialMode) {
         mutableStateOf(
             when (initialMode) {
                 GridViewMode.MASONRY_2 -> GridViewMode.MASONRY_2
@@ -159,11 +180,39 @@ fun GalleryScreen(
             }
         )
     }
-    var pinchColumns by remember { mutableIntStateOf(if (initialMode == GridViewMode.GRID_4) 4 else 3) }
-    var selectionMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    LaunchedEffect(initialMode) {
+        viewMode = when (initialMode) {
+            GridViewMode.MASONRY_2 -> GridViewMode.MASONRY_2
+            GridViewMode.TIMELINE -> GridViewMode.TIMELINE
+            else -> GridViewMode.GRID_3
+        }
+    }
+
+    var pinchColumns by rememberSaveable(initialPinchColumns) {
+        mutableIntStateOf(initialPinchColumns.coerceIn(2, 6))
+    }
+    LaunchedEffect(initialPinchColumns) {
+        pinchColumns = initialPinchColumns.coerceIn(2, 6)
+    }
+
+    var selectionMode by rememberSaveable(title) { mutableStateOf(false) }
+    var selectedIds by rememberSaveableSelectedIds("gallery_selected_ids_$title")
     var showMoveSheet by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var showAddTagSheet by remember { mutableStateOf(false) }
+    var showCoverPickerSheet by remember { mutableStateOf(false) }
     var scrubProgress by remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(selectionMode) {
+        onSelectionModeChange(selectionMode)
+    }
+    LaunchedEffect(selectionResetNonce) {
+        if (selectionResetNonce > 0) {
+            selectionMode = false
+            selectedIds = emptySet()
+            peekState.dismiss(toSelection = false)
+        }
+    }
 
     LaunchedEffect(preservedSelectionNonce) {
         if (preservedSelectionNonce > 0 && !preservedSelectedIds.isNullOrEmpty()) {
@@ -172,24 +221,18 @@ fun GalleryScreen(
         }
     }
 
-    LaunchedEffect(showMoveSheet) {
-        onModalStateChange(showMoveSheet)
+    val anyModalOpen = showMoveSheet || showExportDialog || showAddTagSheet || showCoverPickerSheet
+    LaunchedEffect(anyModalOpen) {
+        onModalStateChange(anyModalOpen)
     }
 
-    val pagedFlow = remember(pagedMediaProvider, sortOption) {
-        pagedMediaProvider?.invoke(sortOption)
+    val pagedFlow = remember(pagedMediaProvider, localSortKey) {
+        pagedMediaProvider?.invoke(localSortKey)
     }
     val lazyPagingItems = pagedFlow?.collectAsLazyPagingItems()
 
-    val sortedMedia = remember(media, sortOption) {
-        when (sortOption) {
-            MediaSortOption.NEWEST -> media.sortedByDescending { it.dateTaken }
-            MediaSortOption.OLDEST -> media.sortedBy { it.dateTaken }
-            MediaSortOption.NAME -> media.sortedBy { it.originalName.lowercase() }
-            MediaSortOption.SIZE -> media.sortedByDescending { it.size }
-            MediaSortOption.DATE_IMPORTED -> media.sortedByDescending { it.dateImported }
-            MediaSortOption.TYPE -> media.sortedBy { it.type }
-        }
+    val sortedMedia = remember(media, localSortKey) {
+        VaultSortComparators.sort(media, localSortKey)
     }
     val orderedIds = remember(sortedMedia) { sortedMedia.map { it.id } }
     val snapItems = lazyPagingItems?.itemSnapshotList?.items
@@ -198,6 +241,14 @@ fun GalleryScreen(
         sortedMedia.forEach { map[it.id] = it }
         snapItems?.forEach { map[it.id] = it }
         map
+    }
+    val selectedItems = remember(sortedMedia, itemsById, selectedIds) {
+        if (selectedIds.isEmpty()) emptyList()
+        else {
+            val fromSorted = sortedMedia.filter { it.id in selectedIds }
+            if (fromSorted.size == selectedIds.size) fromSorted
+            else selectedIds.mapNotNull { itemsById[it] }
+        }
     }
 
     val displayCount = totalItemCountOverride ?: if (lazyPagingItems != null) {
@@ -209,10 +260,17 @@ fun GalleryScreen(
 
     val gridState = rememberLazyGridState()
     val staggeredState = rememberLazyStaggeredGridState()
+    val collapseRangePx = with(LocalDensity.current) { 56.dp.toPx() }
+    val titleCollapseFraction by remember(viewMode, collapseRangePx) {
+        derivedStateOf {
+            val idx = if (viewMode == GridViewMode.MASONRY_2) staggeredState.firstVisibleItemIndex else gridState.firstVisibleItemIndex
+            val off = if (viewMode == GridViewMode.MASONRY_2) staggeredState.firstVisibleItemScrollOffset else gridState.firstVisibleItemScrollOffset
+            if (idx > 0) 1f else (off / collapseRangePx).coerceIn(0f, 1f)
+        }
+    }
 
     val timelineGrouped = remember(sortedMedia) {
-        val fmt = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-        sortedMedia.groupBy { fmt.format(Date(it.dateTaken)) }
+        sortedMedia.groupBy { FormatUtils.formatTimelineDay(it.dateTaken) }
     }
 
     LaunchedEffect(scrollToNonce) {
@@ -245,6 +303,25 @@ fun GalleryScreen(
         }
     }
 
+    LaunchedEffect(scrollToTopNonce) {
+        if (scrollToTopNonce <= 0) return@LaunchedEffect
+        if (viewMode == GridViewMode.MASONRY_2) {
+            if (theme.reduceMotion) {
+                staggeredState.scrollToItem(0)
+            } else {
+                if (staggeredState.firstVisibleItemIndex > 18) staggeredState.scrollToItem(12)
+                staggeredState.animateScrollToItem(0)
+            }
+        } else {
+            if (theme.reduceMotion) {
+                gridState.scrollToItem(0)
+            } else {
+                if (gridState.firstVisibleItemIndex > 18) gridState.scrollToItem(12)
+                gridState.animateScrollToItem(0)
+            }
+        }
+    }
+
     var prevIdx by remember { mutableIntStateOf(0) }
     var prevOff by remember { mutableIntStateOf(0) }
     val scrollDir by remember {
@@ -268,73 +345,111 @@ fun GalleryScreen(
         else onScrollDirectionChange(scrollDir ?: true)
     }
 
-    BackHandler(enabled = selectionMode && !showMoveSheet) {
+    LaunchedEffect(sortedMedia) {
+        if (selectionMode && sortedMedia.isNotEmpty() && selectedIds.isNotEmpty()) {
+            val valid = sortedMedia.asSequence().map { it.id }.toSet()
+            val pruned = selectedIds.intersect(valid)
+            if (pruned != selectedIds) {
+                selectedIds = pruned
+                if (pruned.isEmpty()) selectionMode = false
+            }
+        }
+    }
+
+    BackHandler(enabled = selectionMode && !anyModalOpen) {
         selectionMode = false
         selectedIds = emptySet()
     }
 
     val pinchState = rememberTransformableState { zoomChange, _, _ ->
         if (zoomChange > 1.08f && pinchColumns > 2) {
-            pinchColumns = (pinchColumns - 1).coerceIn(2, 6)
-            viewMode = GridViewMode.GRID_3
+            val next = (pinchColumns - 1).coerceIn(2, 6)
+            pinchColumns = next
+            onPinchColumnsChange(next)
+            if (viewMode != GridViewMode.GRID_3) {
+                viewMode = GridViewMode.GRID_3
+                onViewModeChange(GridViewMode.GRID_3)
+            }
         } else if (zoomChange < 0.92f && pinchColumns < 6) {
-            pinchColumns = (pinchColumns + 1).coerceIn(2, 6)
-            viewMode = GridViewMode.GRID_3
+            val next = (pinchColumns + 1).coerceIn(2, 6)
+            pinchColumns = next
+            onPinchColumnsChange(next)
+            if (viewMode != GridViewMode.GRID_3) {
+                viewMode = GridViewMode.GRID_3
+                onViewModeChange(GridViewMode.GRID_3)
+            }
         }
     }
 
     fun toggleSelect(id: Long) {
         haptics.tick()
         selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
-        if (selectedIds.isEmpty()) selectionMode = false
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .displayCutoutPadding()
             .transformable(state = pinchState)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            GalleryTopControls(
-                title = title,
-                count = displayCount,
-                showBackButton = showBackButton,
-                selectionMode = selectionMode,
-                selectedCount = selectedIds.size,
-                viewMode = viewMode,
-                sortOption = sortOption,
-                onOpenSortMenu = { bounds ->
-                    val items = MediaSortOption.entries.map { opt ->
-                        UmbraMenuItem(
-                            id = "sort_${opt.name}",
-                            label = opt.label,
-                            iconRes = if (opt == sortOption) UmbraIcons.Check else UmbraIcons.ArrowsDownUp,
-                            onClick = { sortOption = opt }
+            if (selectionMode) {
+                val allSelected = orderedIds.isNotEmpty() && selectedIds.size >= orderedIds.size
+                SelectionTopBar(
+                    selectedCount = selectedIds.size,
+                    allSelected = allSelected,
+                    onClose = {
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    },
+                    onToggleSelectAll = {
+                        selectedIds = if (allSelected) emptySet() else orderedIds.toSet()
+                    }
+                )
+            } else {
+                GalleryTopControls(
+                    title = title,
+                    count = displayCount,
+                    showBackButton = showBackButton,
+                    viewMode = viewMode,
+                    titleCollapseFraction = titleCollapseFraction,
+                    onOpenSortMenu = { bounds ->
+                        val items = VaultSortKey.entries.map { opt ->
+                            UmbraMenuItem(
+                                id = "sort_${opt.name}",
+                                label = opt.label,
+                                iconRes = if (opt == localSortKey) UmbraIcons.Check else UmbraIcons.ArrowsDownUp,
+                                onClick = {
+                                    localSortKey = opt
+                                    onSortKeyChange(opt)
+                                }
+                            )
+                        } + UmbraMenuItem(
+                            id = "cleanup_dups",
+                            label = "Clean up duplicates",
+                            iconRes = UmbraIcons.SparkleDuotone,
+                            dividerBefore = true,
+                            onClick = onOpenCleanup
                         )
-                    } + UmbraMenuItem(
-                        id = "cleanup_dups",
-                        label = "Clean up duplicates",
-                        iconRes = UmbraIcons.SparkleDuotone,
-                        dividerBefore = true,
-                        onClick = onOpenCleanup
-                    )
-                    overlay.showPopupMenu(
-                        key = "gallery_sort_menu",
-                        anchorBounds = bounds,
-                        items = items,
-                        onDismiss = {}
-                    )
-                },
-                onBack = onBack,
-                onOpenSearch = onOpenSearch,
-                onToggleSelectMode = {
-                    selectionMode = !selectionMode
-                    if (!selectionMode) selectedIds = emptySet()
-                },
-                onSelectAll = { selectedIds = sortedMedia.map { it.id }.toSet() },
-                onSelectViewMode = { viewMode = it }
-            )
+                        overlay.showPopupMenu(
+                            key = "gallery_sort_menu",
+                            anchorBounds = bounds,
+                            items = items,
+                            onDismiss = {}
+                        )
+                    },
+                    onBack = onBack,
+                    onOpenSearch = onOpenSearch,
+                    onEnterSelectMode = {
+                        selectionMode = true
+                    },
+                    onSelectViewMode = { nextMode ->
+                        viewMode = nextMode
+                        onViewModeChange(nextMode)
+                    }
+                )
+            }
 
             val isEmptyAll = if (lazyPagingItems != null) {
                 lazyPagingItems.itemCount == 0 && sortedMedia.isEmpty()
@@ -349,6 +464,11 @@ fun GalleryScreen(
                 ) {
                     EmptyStateView(
                         iconRes = UmbraIcons.ImagesDuotone,
+                        illustrationRes = if (title.equals("Favorites", ignoreCase = true)) {
+                            R.drawable.ill_empty_favorites
+                        } else {
+                            R.drawable.ill_empty_media
+                        },
                         title = UmbraTextStyles.serifWithItalic("Nothing here ", "yet."),
                         subtitle = "Import photos or videos to keep them private inside UMBRA.",
                         actionLabel = "Import media",
@@ -361,6 +481,7 @@ fun GalleryScreen(
                         LazyVerticalStaggeredGrid(
                             state = staggeredState,
                             columns = StaggeredGridCells.Fixed(2),
+                            userScrollEnabled = peekState.activeItem == null,
                             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = bottomClearance),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalItemSpacing = 6.dp,
@@ -370,7 +491,6 @@ fun GalleryScreen(
                                     staggeredGridState = staggeredState,
                                     orderedIds = orderedIds,
                                     itemsById = itemsById,
-                                    peekEnabled = previewOnLongPress,
                                     selectionMode = selectionMode,
                                     selectedIds = selectedIds,
                                     peekState = peekState,
@@ -378,7 +498,6 @@ fun GalleryScreen(
                                         if (selectionMode) toggleSelect(item.id)
                                         else onOpenMedia(item, orderedIds)
                                     },
-                                    onOpenViewer = { onOpenMedia(it, orderedIds) },
                                     onSelectionModeChange = { selectionMode = it },
                                     onSelectedIdsChange = { selectedIds = it }
                                 )
@@ -427,6 +546,7 @@ fun GalleryScreen(
                     }
 
                     GridViewMode.TIMELINE -> {
+                        val hasFastScroller = sortedMedia.size > 15
                         val timelineOrderedIds = remember(timelineGrouped) {
                             timelineGrouped.values.flatten().map { it.id }
                         }
@@ -435,7 +555,7 @@ fun GalleryScreen(
                             timelineGrouped.entries.map { (label, groupItems) ->
                                 val start = cursor
                                 cursor += 1 + groupItems.size
-                                Triple(start until cursor, label, groupItems.size)
+                                Triple(start until cursor, label, groupItems)
                             }
                         }
                         val activeStickyGroup by remember(timelineRanges) {
@@ -451,6 +571,7 @@ fun GalleryScreen(
                             LazyVerticalGrid(
                                 state = gridState,
                                 columns = GridCells.Fixed(3),
+                                userScrollEnabled = peekState.activeItem == null,
                                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = bottomClearance),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -460,24 +581,35 @@ fun GalleryScreen(
                                         gridState = gridState,
                                         orderedIds = timelineOrderedIds,
                                         itemsById = itemsById,
-                                        peekEnabled = previewOnLongPress,
                                         selectionMode = selectionMode,
                                         selectedIds = selectedIds,
                                         peekState = peekState,
+                                        rightHandleGuardDp = if (hasFastScroller) GridGestureStateMachine.FAST_SCROLLER_GUARD_DP.dp else 0.dp,
                                         onTapItem = { item ->
                                             if (selectionMode) toggleSelect(item.id)
                                             else onOpenMedia(item, timelineOrderedIds)
                                         },
-                                        onOpenViewer = { onOpenMedia(it, timelineOrderedIds) },
                                         onSelectionModeChange = { selectionMode = it },
                                         onSelectedIdsChange = { selectedIds = it }
                                     )
                             ) {
                                 timelineGrouped.forEach { (dateLabel, groupItems) ->
-                                    item(key = "hdr_$dateLabel", span = { GridItemSpan(3) }) {
+                                    val groupIdSet = groupItems.asSequence().map { it.id }.toSet()
+                                    val allGroupSelected = selectionMode && groupIdSet.isNotEmpty() && groupIdSet.all { it in selectedIds }
+                                    item(key = "hdr_$dateLabel", contentType = { "timeline_header" }, span = { GridItemSpan(3) }) {
                                         TimelineDateHeaderRow(
                                             dateLabel = dateLabel,
                                             count = groupItems.size,
+                                            selectionMode = selectionMode,
+                                            allGroupSelected = allGroupSelected,
+                                            onToggleGroup = {
+                                                haptics.tick()
+                                                selectedIds = if (allGroupSelected) {
+                                                    selectedIds - groupIdSet
+                                                } else {
+                                                    selectedIds + groupIdSet
+                                                }
+                                            },
                                             modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)
                                         )
                                     }
@@ -496,7 +628,9 @@ fun GalleryScreen(
                                 }
                             }
 
-                            activeStickyGroup?.let { (_, stickyLabel, stickyCount) ->
+                            activeStickyGroup?.let { (_, stickyLabel, stickyItems) ->
+                                val stickyIdSet = remember(stickyItems) { stickyItems.asSequence().map { it.id }.toSet() }
+                                val allStickySelected = selectionMode && stickyIdSet.isNotEmpty() && stickyIdSet.all { it in selectedIds }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -505,7 +639,17 @@ fun GalleryScreen(
                                 ) {
                                     TimelineDateHeaderRow(
                                         dateLabel = stickyLabel,
-                                        count = stickyCount,
+                                        count = stickyItems.size,
+                                        selectionMode = selectionMode,
+                                        allGroupSelected = allStickySelected,
+                                        onToggleGroup = {
+                                            haptics.tick()
+                                            selectedIds = if (allStickySelected) {
+                                                selectedIds - stickyIdSet
+                                            } else {
+                                                selectedIds + stickyIdSet
+                                            }
+                                        },
                                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                                     )
                                     HorizontalDivider(color = theme.hairline, thickness = 0.5.dp)
@@ -516,9 +660,11 @@ fun GalleryScreen(
 
                     else -> {
                         val cols = pinchColumns.coerceIn(2, 6)
+                        val hasFastScroller = sortedMedia.size > 15
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(cols),
+                            userScrollEnabled = peekState.activeItem == null,
                             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = bottomClearance),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -528,15 +674,14 @@ fun GalleryScreen(
                                     gridState = gridState,
                                     orderedIds = orderedIds,
                                     itemsById = itemsById,
-                                    peekEnabled = previewOnLongPress,
                                     selectionMode = selectionMode,
                                     selectedIds = selectedIds,
                                     peekState = peekState,
+                                    rightHandleGuardDp = if (hasFastScroller) GridGestureStateMachine.FAST_SCROLLER_GUARD_DP.dp else 0.dp,
                                     onTapItem = { item ->
                                         if (selectionMode) toggleSelect(item.id)
                                         else onOpenMedia(item, orderedIds)
                                     },
-                                    onOpenViewer = { onOpenMedia(it, orderedIds) },
                                     onSelectionModeChange = { selectionMode = it },
                                     onSelectedIdsChange = { selectedIds = it }
                                 )
@@ -611,7 +756,7 @@ fun GalleryScreen(
                 )
                 scrubProgress?.let { p ->
                     val idx = (p * (totalScrollable - 1)).toInt().coerceIn(0, sortedMedia.lastIndex)
-                    val dateStr = SimpleDateFormat("dd MMM yy", Locale.getDefault()).format(Date(sortedMedia[idx].dateTaken))
+                    val dateStr = FormatUtils.formatFastScrollDate(sortedMedia[idx].dateTaken)
                     GlassSurface(
                         shape = CircleShape,
                         modifier = Modifier
@@ -628,142 +773,121 @@ fun GalleryScreen(
             }
         }
 
-        // Bottom Multi-Select Glass Action Bar
-        if (selectionMode) {
-            val selectedItems = sortedMedia.filter { it.id in selectedIds }
-            val canCompare = selectedItems.size == 2 && selectedItems.all { it.type == MediaType.IMAGE }
-            GlassSurface(
-                shape = RoundedCornerShape(32.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.Columns,
-                        contentDescription = "Compare 2 photos",
-                        tint = if (canCompare) theme.textPrimary else theme.textTertiary.copy(alpha = 0.45f),
-                        overPhoto = false,
-                        modifier = Modifier.testTag("gallery_compare_btn"),
-                        onClick = {
-                            if (canCompare) {
-                                onCompareItems(selectedItems[0], selectedItems[1])
-                            } else {
-                                overlay.showSnackbar("Select 2 photos to compare")
-                            }
-                        }
-                    )
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.Stack,
-                        contentDescription = "Move to album",
-                        overPhoto = false,
-                        onClick = { showMoveSheet = true }
-                    )
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.Heart,
-                        contentDescription = "Favorite",
-                        overPhoto = false,
-                        onClick = {
-                            onSetFavorites(selectedIds.toList(), true)
-                            selectionMode = false
-                            selectedIds = emptySet()
-                        }
-                    )
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.ShareNetwork,
-                        contentDescription = "Share",
-                        overPhoto = false,
-                        onClick = { onShareItems(selectedItems) }
-                    )
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.Export,
-                        contentDescription = "Export to phone",
-                        overPhoto = false,
-                        onClick = {
-                            onExportItems(selectedItems)
-                            selectionMode = false
-                            selectedIds = emptySet()
-                        }
-                    )
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.Trash,
-                        contentDescription = "Delete",
-                        tint = theme.destructive,
-                        overPhoto = false,
-                        onClick = {
-                            onDeleteItems(selectedIds.toList())
-                            selectionMode = false
-                            selectedIds = emptySet()
-                        }
-                    )
-                    var moreBounds by remember { mutableStateOf(Rect.Zero) }
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.DotsThree,
-                        contentDescription = "More actions",
-                        overPhoto = false,
-                        modifier = Modifier.onGloballyPositioned { moreBounds = it.boundsInRoot() },
-                        onClick = {
-                            val menuItems = buildList {
-                                add(
-                                    UmbraMenuItem(
-                                        id = "hide_lock",
-                                        label = "Hide-lock selected",
-                                        iconRes = UmbraIcons.LockKeyDuotone,
-                                        onClick = {
-                                            onLockItems(selectedIds.toList(), true)
-                                            selectionMode = false
-                                            selectedIds = emptySet()
-                                        }
-                                    )
-                                )
-                                if (selectedItems.size == 1) {
-                                    add(
-                                        UmbraMenuItem(
-                                            id = "set_bg",
-                                            label = "Set as app background",
-                                            iconRes = UmbraIcons.PaletteDuotone,
-                                            onClick = {
-                                                onSetAsBackground(selectedItems.first())
-                                                selectionMode = false
-                                                selectedIds = emptySet()
-                                            }
-                                        )
-                                    )
-                                }
-                            }
-                            overlay.showPopupMenu(
-                                key = "gallery_select_more_menu",
-                                anchorBounds = moreBounds,
-                                items = menuItems,
-                                onDismiss = {}
-                            )
-                        }
-                    )
-                }
-            }
+        if (selectionMode && selectedItems.isNotEmpty()) {
+            SelectionActionDock(
+                selectedItems = selectedItems,
+                onFavoriteToggle = {
+                    val anyNotFav = selectedItems.any { !it.isFavorite }
+                    onSetFavorites(selectedIds.toList(), anyNotFav)
+                },
+                onOpenMoveSheet = { showMoveSheet = true },
+                onShare = {
+                    if (selectedItems.size > 100) {
+                        overlay.showSnackbar("You can share up to 100 items at once")
+                    } else {
+                        onShareItems(selectedItems)
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    }
+                },
+                onOpenExportDialog = { showExportDialog = true },
+                onOpenAddTagSheet = { showAddTagSheet = true },
+                onSetAlbumCover = {
+                    val target = selectedItems.firstOrNull() ?: return@SelectionActionDock
+                    val albId = target.albumId
+                    if (albId != null) {
+                        onSetAlbumCover(albId, target.id)
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    } else {
+                        showCoverPickerSheet = true
+                    }
+                },
+                onCompare = { a, b -> onCompareItems(a, b) },
+                onSelectNone = { selectedIds = emptySet() },
+                onDelete = {
+                    val toDelete = selectedIds.toList()
+                    selectionMode = false
+                    selectedIds = emptySet()
+                    onDeleteItems(toDelete)
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
+
+        CoachMarkTooltip(
+            visible = showGalleryTip && !selectionMode && sortedMedia.isNotEmpty() && !showBackButton && !anyModalOpen,
+            text = "Hold to preview. Keep holding and drag to select.",
+            pointerEdge = TooltipPointerEdge.BOTTOM,
+            onDismiss = onDismissGalleryTip,
+            testTag = "gallery_coach_mark",
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 112.dp, start = 20.dp, end = 20.dp)
+        )
     }
 
     UmbraGridPeekHost(state = peekState, thumbVersion = thumbVersion)
 
     if (showMoveSheet) {
-        MoveToAlbumDialog(
+        BatchMoveToAlbumSheet(
+            selectedCount = selectedIds.size,
             albums = albums,
             onDismiss = { showMoveSheet = false },
             onSelectAlbum = { albId ->
-                onMoveToAlbum(selectedIds.toList(), albId)
+                val ids = selectedIds.toList()
                 showMoveSheet = false
                 selectionMode = false
                 selectedIds = emptySet()
+                onMoveToAlbum(ids, albId)
+            },
+            onCreateAlbumAndMove = { newName ->
+                val ids = selectedIds.toList()
+                showMoveSheet = false
+                selectionMode = false
+                selectedIds = emptySet()
+                onCreateAlbumAndMove(ids, newName)
             }
+        )
+    }
+
+    if (showExportDialog) {
+        BatchExportDialog(
+            selectedCount = selectedIds.size,
+            onDismiss = { showExportDialog = false },
+            onConfirmExport = { removeAfterExport ->
+                val toExport = selectedItems
+                showExportDialog = false
+                selectionMode = false
+                selectedIds = emptySet()
+                onExportItems(toExport, removeAfterExport)
+            }
+        )
+    }
+
+    if (showAddTagSheet) {
+        BatchTagsSheet(
+            selectedItems = selectedItems,
+            allExistingTags = allExistingTags,
+            topTagNames = topTagNames,
+            onAddTagToSelected = { tag ->
+                onBulkAddTag(selectedIds.toList(), tag)
+            },
+            onDismiss = { showAddTagSheet = false }
+        )
+    }
+
+    if (showCoverPickerSheet && selectedItems.size == 1) {
+        val target = selectedItems.first()
+        BatchAlbumCoverPickerSheet(
+            albums = albums,
+            onPickAlbum = { albId ->
+                showCoverPickerSheet = false
+                onSetAlbumCover(albId, target.id)
+                selectionMode = false
+                selectedIds = emptySet()
+            },
+            onDismiss = { showCoverPickerSheet = false }
         )
     }
 }
@@ -772,6 +896,9 @@ fun GalleryScreen(
 private fun TimelineDateHeaderRow(
     dateLabel: String,
     count: Int,
+    selectionMode: Boolean = false,
+    allGroupSelected: Boolean = false,
+    onToggleGroup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val theme = LocalUmbraTheme.current
@@ -795,14 +922,27 @@ private fun TimelineDateHeaderRow(
                 fontFamily = SoraFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 18.sp,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                 color = theme.textTertiary
             )
         }
-        Text(
-            text = "$count",
-            style = UmbraTextStyles.NumeralsTabularM,
-            color = theme.textSecondary
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "$count",
+                style = UmbraTextStyles.NumeralsTabularM,
+                color = theme.textSecondary
+            )
+            if (selectionMode) {
+                TimelineGroupCheckButton(
+                    allSelected = allGroupSelected,
+                    groupLabel = dateLabel,
+                    onClick = onToggleGroup
+                )
+            }
+        }
     }
 }
 
@@ -811,21 +951,18 @@ private fun GalleryTopControls(
     title: String,
     count: Int,
     showBackButton: Boolean,
-    selectionMode: Boolean,
-    selectedCount: Int,
     viewMode: GridViewMode,
-    sortOption: MediaSortOption,
+    titleCollapseFraction: Float = 0f,
     onOpenSortMenu: (Rect) -> Unit,
     onBack: () -> Unit,
     onOpenSearch: () -> Unit,
-    onToggleSelectMode: () -> Unit,
-    onSelectAll: () -> Unit,
+    onEnterSelectMode: () -> Unit,
     onSelectViewMode: (GridViewMode) -> Unit
 ) {
     val theme = LocalUmbraTheme.current
     var sortAnchorBounds by remember { mutableStateOf(Rect.Zero) }
 
-    if (showBackButton && !selectionMode) {
+    if (showBackButton) {
         CollectionHeader(
             title = title,
             subtitle = "${FormatUtils.formatCount(count)} items",
@@ -848,7 +985,7 @@ private fun GalleryTopControls(
                 AppCircleButton(
                     iconRes = UmbraIcons.CheckCircle,
                     contentDescription = "Select",
-                    onClick = onToggleSelectMode,
+                    onClick = onEnterSelectMode,
                     modifier = Modifier.testTag("gallery_select_btn")
                 )
             }
@@ -876,94 +1013,47 @@ private fun GalleryTopControls(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                if (showBackButton) {
-                    AppCircleButton(
-                        iconRes = UmbraIcons.CaretLeft,
-                        contentDescription = "Back",
-                        onClick = onBack
-                    )
-                }
-                Text(
-                    text = if (selectionMode) "$selectedCount selected" else title,
-                    style = if (selectionMode) UmbraTextStyles.TitleL else UmbraTextStyles.PageTitleSerif,
-                    color = theme.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = title,
+                style = UmbraTextStyles.PageTitleSerif,
+                color = theme.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        val scale = 1f - (1f - 22f / 40f) * titleCollapseFraction
+                        scaleX = scale
+                        scaleY = scale
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        translationY = 4f * (1f - titleCollapseFraction)
+                    }
+            )
 
-            if (selectionMode) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppSurface(
-                        shape = CircleShape,
-                        tone = AppSurfaceTone.RAISED,
-                        onClick = onSelectAll,
-                        modifier = Modifier.height(40.dp)
-                    ) {
-                        Text(
-                            text = "Select all",
-                            style = UmbraTextStyles.BodyM,
-                            fontWeight = FontWeight.Medium,
-                            color = theme.textPrimary,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 14.dp)
-                        )
-                    }
-                    AppSurface(
-                        shape = CircleShape,
-                        colorOverride = theme.accent,
-                        borderColorOverride = theme.accent,
-                        onClick = onToggleSelectMode,
-                        modifier = Modifier
-                            .height(40.dp)
-                            .testTag("gallery_done_btn")
-                    ) {
-                        Text(
-                            text = "Done",
-                            style = UmbraTextStyles.BodyM,
-                            fontWeight = FontWeight.SemiBold,
-                            color = theme.onAccent,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 16.dp)
-                        )
-                    }
-                }
-            } else {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppCircleButton(
-                        iconRes = UmbraIcons.MagnifyingGlass,
-                        contentDescription = "Search",
-                        onClick = onOpenSearch,
-                        modifier = Modifier.testTag("gallery_search_btn")
-                    )
-                    AppCircleButton(
-                        iconRes = UmbraIcons.ArrowsDownUp,
-                        contentDescription = "Sort and tools",
-                        onClick = { onOpenSortMenu(sortAnchorBounds) },
-                        modifier = Modifier
-                            .onGloballyPositioned { sortAnchorBounds = it.boundsInRoot() }
-                            .testTag("gallery_sort_btn")
-                    )
-                    AppCircleButton(
-                        iconRes = UmbraIcons.CheckCircle,
-                        contentDescription = "Select",
-                        onClick = onToggleSelectMode,
-                        modifier = Modifier.testTag("gallery_select_btn")
-                    )
-                }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppCircleButton(
+                    iconRes = UmbraIcons.MagnifyingGlass,
+                    contentDescription = "Search",
+                    onClick = onOpenSearch,
+                    modifier = Modifier.testTag("gallery_search_btn")
+                )
+                AppCircleButton(
+                    iconRes = UmbraIcons.ArrowsDownUp,
+                    contentDescription = "Sort and tools",
+                    onClick = { onOpenSortMenu(sortAnchorBounds) },
+                    modifier = Modifier
+                        .onGloballyPositioned { sortAnchorBounds = it.boundsInRoot() }
+                        .testTag("gallery_sort_btn")
+                )
+                AppCircleButton(
+                    iconRes = UmbraIcons.CheckCircle,
+                    contentDescription = "Select",
+                    onClick = onEnterSelectMode,
+                    modifier = Modifier.testTag("gallery_select_btn")
+                )
             }
         }
 
@@ -975,11 +1065,8 @@ private fun GalleryTopControls(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = when {
-                    selectionMode -> "Tap or drag across items to select"
-                    title == "Gallery" -> "All media · ${FormatUtils.formatCount(count)} items"
-                    else -> "${FormatUtils.formatCount(count)} items"
-                },
+                text = if (title == "Gallery") "All media · ${FormatUtils.formatCount(count)} items"
+                else "${FormatUtils.formatCount(count)} items",
                 style = UmbraTextStyles.NumeralsTabularM,
                 color = theme.textSecondary,
                 maxLines = 1,
@@ -1006,7 +1093,7 @@ private fun GalleryViewSegmentedControl(
         showTopHighlight = false,
         modifier = Modifier
             .width(132.dp)
-            .height(40.dp)
+            .height(44.dp)
     ) {
         Row(
             modifier = Modifier

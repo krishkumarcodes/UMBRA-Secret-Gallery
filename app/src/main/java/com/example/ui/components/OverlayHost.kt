@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,7 +42,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -211,6 +214,13 @@ class OverlayController {
         return true
     }
 
+    fun dismissAll() {
+        while (stack.isNotEmpty()) {
+            dismissTop()
+        }
+        dismissSnackbar()
+    }
+
     fun showSnackbar(
         message: String,
         actionLabel: String? = null,
@@ -332,11 +342,12 @@ fun OverlayHost(
         controller.dismissTop()
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .zIndex(50f)
-    ) {
+    CompositionLocalProvider(LocalTextStyle provides UmbraTextStyles.BodyM) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .zIndex(50f)
+        ) {
         controller.stack.forEachIndexed { index, entry ->
             when (entry) {
                 is OverlayEntry.BottomSheet -> {
@@ -391,13 +402,16 @@ fun OverlayHost(
             }
         }
 
+        val snackEnterDur = if (theme.reduceMotion) 0 else 180
+        val snackExitDur = if (theme.reduceMotion) 0 else 120
         AnimatedVisibility(
             visible = snack != null,
-            enter = fadeIn(tween(150)) + slideInVertically(tween(180)) { it / 2 },
-            exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 2 },
+            enter = fadeIn(tween(snackEnterDur)) + slideInVertically(tween(snackEnterDur)) { it / 2 },
+            exit = fadeOut(tween(snackExitDur)) + slideOutVertically(tween(snackExitDur)) { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
+                .displayCutoutPadding()
                 .padding(
                     start = 20.dp,
                     end = 20.dp,
@@ -444,13 +458,14 @@ fun OverlayHost(
                                 fontWeight = FontWeight.SemiBold,
                                 color = theme.textSecondary,
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .clickable {
                                         val act = snack.onSecondaryAction
                                         controller.dismissSnackbar()
                                         act()
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
                             )
                         }
                         if (snack.actionLabel != null && snack.onAction != null) {
@@ -461,19 +476,21 @@ fun OverlayHost(
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (theme.isDark) Color.White else theme.textPrimary,
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .clickable {
                                         val act = snack.onAction
                                         controller.dismissSnackbar()
                                         act()
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
                             )
                         }
                     }
                 }
             }
         }
+    }
     }
 }
 
@@ -623,6 +640,7 @@ private fun InAppDialogHost(
                     if (entry.dismissOnScrim) onDismiss()
                 }
             }
+            .displayCutoutPadding()
             .padding(horizontal = 24.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -631,7 +649,7 @@ private fun InAppDialogHost(
             tone = AppSurfaceTone.OPAQUE_SHEET,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 340.dp)
+                .widthIn(max = 380.dp)
                 .graphicsLayer {
                     val s = 0.94f + 0.06f * enterAnim.value
                     scaleX = s

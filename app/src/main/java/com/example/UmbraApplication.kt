@@ -26,4 +26,11 @@ class UmbraApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader = container.imageLoader
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            container.imageLoader.memoryCache?.clear()
+        }
+    }
 }

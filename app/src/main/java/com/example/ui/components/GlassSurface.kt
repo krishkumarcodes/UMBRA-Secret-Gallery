@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,9 +54,11 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -505,7 +508,8 @@ fun EmptyStateView(
     subtitle: String,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    @DrawableRes illustrationRes: Int? = null
 ) {
     val theme = LocalUmbraTheme.current
     Column(
@@ -515,19 +519,29 @@ fun EmptyStateView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        AppSurface(
-            shape = CircleShape,
-            tone = AppSurfaceTone.RAISED,
-            modifier = Modifier.size(72.dp)
-        ) {
-            PhIcon(
-                resId = iconRes,
+        if (illustrationRes != null) {
+            Image(
+                painter = painterResource(id = illustrationRes),
                 contentDescription = title.text,
-                tint = theme.textPrimary,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(28.dp)
+                colorFilter = ColorFilter.tint(theme.textPrimary),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(120.dp)
             )
+        } else {
+            AppSurface(
+                shape = CircleShape,
+                tone = AppSurfaceTone.RAISED,
+                modifier = Modifier.size(72.dp)
+            ) {
+                PhIcon(
+                    resId = iconRes,
+                    contentDescription = title.text,
+                    tint = theme.textPrimary,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(28.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(16.dp))
         Text(

@@ -62,6 +62,8 @@ object UmbraIcons {
     // UI Chrome & Viewer & Editor
     @DrawableRes val CaretLeft = R.drawable.ic_ph_caret_left
     @DrawableRes val CaretRight = R.drawable.ic_ph_caret_right
+    @DrawableRes val CaretUp = R.drawable.ic_ph_caret_up
+    @DrawableRes val CaretDown = R.drawable.ic_ph_caret_down
     @DrawableRes val ArrowUpRight = R.drawable.ic_ph_arrow_up_right
     @DrawableRes val Close = R.drawable.ic_ph_x
     @DrawableRes val Check = R.drawable.ic_ph_check
@@ -92,6 +94,9 @@ object UmbraIcons {
     @DrawableRes val PictureInPicture = R.drawable.ic_ph_picture_in_picture
     @DrawableRes val ArrowClockwise = R.drawable.ic_ph_arrow_clockwise
     @DrawableRes val FlipHorizontal = R.drawable.ic_ph_flip_horizontal
+    @DrawableRes val FlipVertical = R.drawable.ic_ph_flip_vertical
+    @DrawableRes val MagicWand = R.drawable.ic_ph_magic_wand
+    @DrawableRes val FolderSimple = R.drawable.ic_ph_folder_simple
     @DrawableRes val Eye = R.drawable.ic_ph_eye
     @DrawableRes val EyeSlash = R.drawable.ic_ph_eye_slash
     @DrawableRes val BrokenImage = R.drawable.ic_ph_broken_image

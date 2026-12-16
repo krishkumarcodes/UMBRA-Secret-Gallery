@@ -1,0 +1,42 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Subtle backdrop card -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.08"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.34"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,34 L76,24 C81,23 86,26 87,31 L95,72 C96,77 93,82 88,83 L36,93 C31,94 26,91 25,86 L17,45 C16,40 19,35 24,34 Z" />
+    <!-- Primary photo frame -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.14"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.88"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,32 L88,32 C93.5,32 98,36.5 98,42 L98,84 C98,89.5 93.5,94 88,94 L34,94 C28.5,94 24,89.5 24,84 L24,42 C24,36.5 28.5,32 34,32 Z" />
+    <!-- Mountain ridge inside frame -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.88"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M29,82 L49,60 L63,73 L74,62 L93,82" />
+    <!-- Minimal crescent / sun accent -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.24"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.88"
+        android:strokeWidth="1.75"
+        android:pathData="M45,49 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+</vector>

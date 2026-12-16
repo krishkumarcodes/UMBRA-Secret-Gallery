@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,8 +44,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -62,9 +66,6 @@ import com.example.ui.components.rememberZoomableTransformState
 import com.example.ui.theme.InstrumentSerifFamily
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.SoraFontFamily
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
 private enum class CompareLayoutMode {
@@ -106,12 +107,17 @@ fun CompareScreen(
     val effectiveZoomA = if (linkedZoom || mode == CompareLayoutMode.REVEAL_SLIDER) sharedZoom else zoomA
     val effectiveZoomB = if (linkedZoom || mode == CompareLayoutMode.REVEAL_SLIDER) sharedZoom else zoomB
 
+    val cfg = LocalConfiguration.current
+    val isLandscapeScreen = cfg.screenWidthDp > cfg.screenHeightDp
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .displayCutoutPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Top bar: Back button, centered Instrument Serif "Compare", segmented toggle + link toggle
         Row(
@@ -212,7 +218,7 @@ fun CompareScreen(
         ) {
             if (mode == CompareLayoutMode.SIDE_BY_SIDE) {
                 val portraitFirst = itemA.height > itemA.width && itemA.width > 0 && itemA.height > 0
-                if (portraitFirst) {
+                if (portraitFirst || isLandscapeScreen) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -403,6 +409,7 @@ fun CompareScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 680.dp)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -482,12 +489,11 @@ private fun CompareLabelChip(
     label: String,
     modifier: Modifier = Modifier
 ) {
-    val theme = LocalUmbraTheme.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(theme.surfaceRaised.copy(alpha = 0.92f), RoundedCornerShape(10.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+            .background(Color(0xFF131316).copy(alpha = 0.90f), RoundedCornerShape(10.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
             .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         Text(
@@ -495,7 +501,8 @@ private fun CompareLabelChip(
             fontFamily = SoraFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 12.sp,
-            color = theme.textPrimary
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            color = Color.White
         )
     }
 }
@@ -507,7 +514,7 @@ private fun CompareMetaChip(
     modifier: Modifier = Modifier
 ) {
     val dateShort = remember(item.dateTaken) {
-        SimpleDateFormat("MMM dd, yy", Locale.getDefault()).format(Date(item.dateTaken))
+        FormatUtils.formatShortDateComma(item.dateTaken)
     }
     val resText = if (item.width > 0 && item.height > 0) "${item.width}×${item.height}" else "—"
     GlassSurface(
@@ -525,6 +532,7 @@ private fun CompareMetaChip(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
                 lineHeight = 15.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -535,6 +543,7 @@ private fun CompareMetaChip(
                 fontWeight = FontWeight.Normal,
                 fontSize = 12.sp,
                 lineHeight = 15.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 color = Color.White.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

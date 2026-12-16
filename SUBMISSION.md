@@ -7,10 +7,10 @@ This guide outlines the submission package and directories (`fastlane/metadata/a
 - **Tagline:** Secret Offline App & Media Gallery
 - **Package Name:** `com.aistudio.umbravault.xkqmv`
 - **Repository:** [krishkumarcodes/UMBRA-Secret-Gallery](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery)
-- **Latest Release:** [v0.5.3 (build9)](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.3)
+- **Latest Release:** [v0.9.0 (build13)](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.9.0)
 - **License:** MIT License (`LICENSE`)
 - **Privacy Policy:** [`PRIVACY.md`](PRIVACY.md)
-- **Key Features:** 100% offline (zero network permissions), scrambled 0-9 PIN dial keypad, AES-256-GCM vault encryption, Paging 3 92–95% WebP cache, HorizontalPager original-resolution viewer with centroid pinch-zoom and tiled decoding, Timeline Dial (32-bar overview + fisheye ruler), Circular Action Dock, Quick panel, Compare mode, Hold-to-Peek + Hold-and-Drag range multi-select, tabbed Photo Editor, and shared Media3 ExoPlayer.
+- **Key Features:** 100% offline with zero network/storage/media/camera permissions (verified at build time), Shield sharded header-scrambled storage (default ON) + optional AES-256-GCM encryption + Secure delete, zero-lag scrambled 0-9 PIN dial keypad with geometric Lock Screen pattern, Room v4 FTS4 instant search + deterministic tie-breakers, Paging 3 92% WebP cache, frozen-snapshot HorizontalPager original-resolution viewer (tiled BitmapRegionDecoder + wide-gamut preservation), 1:1 swipe-up Half/Full Overview panel, unified TabNavigationController, cohesive Hold-to-Peek (280ms) + Hold-and-Drag (>14dp) multi-select with circular dock, ViewModel-backed AND/OR Search & Filters, Compare mode, redesigned edge-to-edge Photo Editor, and shared Media3 ExoPlayer.
 
 ## Target Directories & Awesome Lists
 1. **Awesome Android Apps** (`fiedri/awesome-android-apps`)

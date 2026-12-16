@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider
 import com.example.data.db.Album
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
+import com.example.data.db.StorageMode
 import com.example.data.db.UmbraDao
 import com.example.data.security.CryptoManager
 import kotlinx.serialization.Serializable
@@ -75,6 +76,7 @@ class MediaExporter(
     private val storage: VaultStorageManager
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val access get() = storage.fileAccess
 
     fun exportToGallery(
         items: List<MediaItem>,
@@ -85,12 +87,14 @@ class MediaExporter(
         items: List<MediaItem>,
         onProgress: (Int, Int) -> Unit = { _, _ -> }
     ): List<Long> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return emptyList()
+        }
         val exportedIds = mutableListOf<Long>()
         val total = items.size
         for ((idx, item) in items.withIndex()) {
             onProgress(idx + 1, total)
-            val source = storage.mediaFileFor(item)
-            if (!source.exists()) continue
+            if (!access.exists(item)) continue
 
             val isVideo = item.type == MediaType.VIDEO
             val collection = if (isVideo) {
@@ -108,24 +112,57 @@ class MediaExporter(
                 put(MediaStore.MediaColumns.DATE_TAKEN, dateTaken)
                 put(MediaStore.MediaColumns.DATE_ADDED, dateModifiedSec)
                 put(MediaStore.MediaColumns.DATE_MODIFIED, dateModifiedSec)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$subFolder/UMBRA Export")
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$subFolder/UMBRA Export")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = context.contentResolver.insert(collection, values) ?: continue
             try {
                 context.contentResolver.openOutputStream(uri)?.use { os ->
-                    CryptoManager.decryptFileToStream(source, os)
+                    access.copyMediaToOutputStream(item, os)
                 } ?: throw IllegalStateException("Could not open gallery output stream")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    values.clear()
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    context.contentResolver.update(uri, values, null, null)
-                }
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                context.contentResolver.update(uri, values, null, null)
                 exportedIds.add(item.id)
             } catch (_: Exception) {
                 runCatching { context.contentResolver.delete(uri, null, null) }
+            }
+        }
+        return exportedIds
+    }
+
+    /** Permission-free SAF single-item export for Android 8-9 (API < 29). */
+    fun exportItemToUri(item: MediaItem, targetUri: Uri): Boolean {
+        if (!access.exists(item)) return false
+        return try {
+            context.contentResolver.openOutputStream(targetUri)?.use { os ->
+                access.copyMediaToOutputStream(item, os)
+                true
+            } ?: false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Permission-free SAF multi-item export into a chosen directory tree for Android 8-9 (API < 29). */
+    fun exportItemsToTreeUri(
+        items: List<MediaItem>,
+        treeUri: Uri,
+        onProgress: (Int, Int) -> Unit = { _, _ -> }
+    ): List<Long> {
+        val rootDoc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
+        val exportedIds = mutableListOf<Long>()
+        val total = items.size
+        for ((idx, item) in items.withIndex()) {
+            onProgress(idx + 1, total)
+            if (!access.exists(item)) continue
+            val targetName = item.originalName.ifBlank { "${item.uuid}.${item.extension}" }
+            val created = rootDoc.createFile(item.mime.ifBlank { "application/octet-stream" }, targetName) ?: continue
+            val ok = exportItemToUri(item, created.uri)
+            if (ok) {
+                exportedIds.add(item.id)
+            } else {
+                runCatching { created.delete() }
             }
         }
         return exportedIds
@@ -137,14 +174,13 @@ class MediaExporter(
             ZipOutputStream(BufferedOutputStream(out)).use { zip ->
                 val usedNames = mutableSetOf<String>()
                 for (item in items) {
-                    val file = storage.mediaFileFor(item)
-                    if (!file.exists()) continue
+                    if (!access.exists(item)) continue
                     var entryName = item.originalName.ifBlank { "${item.uuid}.${item.extension}" }
                     if (!usedNames.add(entryName)) {
                         entryName = "${item.uuid.take(6)}_$entryName"
                     }
                     zip.putNextEntry(ZipEntry(entryName))
-                    CryptoManager.decryptFileToStream(file, zip)
+                    access.copyMediaToOutputStream(item, zip)
                     zip.closeEntry()
                     count++
                 }
@@ -154,10 +190,11 @@ class MediaExporter(
     }
 
     fun prepareShareUri(item: MediaItem): Uri? {
-        val file = storage.mediaFileFor(item)
-        if (!file.exists()) return null
-        val shareFile = File(storage.shareTempDir, item.originalName.ifBlank { "${item.uuid}.${item.extension}" })
-        CryptoManager.decryptFileToTempFile(file, shareFile)
+        if (!access.exists(item)) return null
+        val shareFile = access.createOpaqueShareFile(item.extension)
+        FileOutputStream(shareFile).use { fos ->
+            access.copyMediaToOutputStream(item, fos)
+        }
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
     }
 
@@ -204,7 +241,7 @@ class MediaExporter(
             }
         )
 
-        val tempZip = File(context.cacheDir, "backup_plain_${UUID.randomUUID()}.zip")
+        val tempZip = access.createOpaqueWorkTempFile("zip")
         try {
             val total = media.size
             ZipOutputStream(BufferedOutputStream(FileOutputStream(tempZip))).use { zip ->
@@ -214,10 +251,9 @@ class MediaExporter(
 
                 for ((index, item) in media.withIndex()) {
                     onProgress(index + 1, total)
-                    val f = storage.mediaFileFor(item)
-                    if (!f.exists()) continue
+                    if (!access.exists(item)) continue
                     zip.putNextEntry(ZipEntry("media/${item.uuid}.${item.extension}"))
-                    CryptoManager.decryptFileToStream(f, zip)
+                    access.copyMediaToOutputStream(item, zip)
                     zip.closeEntry()
                 }
             }
@@ -228,7 +264,7 @@ class MediaExporter(
                 }
             } ?: throw IllegalStateException("Could not open backup output destination")
         } finally {
-            tempZip.delete()
+            access.secureDeleteFile(tempZip, true)
         }
         return media.size
     }
@@ -237,15 +273,22 @@ class MediaExporter(
         sourceUri: Uri,
         password: String,
         encryptAtRest: Boolean,
-        thumbQuality: Int = 80,
+        shieldEnabled: Boolean = true,
+        thumbQuality: Int = 92,
         onProgress: (Int, Int) -> Unit = { _, _ -> }
     ): BackupRestoreSummary {
-        val tempZip = File(context.cacheDir, "restore_plain_${UUID.randomUUID()}.zip")
-        val tempExtractDir = File(context.cacheDir, "restore_extract_${UUID.randomUUID()}").apply { mkdirs() }
+        val targetMode = when {
+            encryptAtRest -> StorageMode.AES
+            shieldEnabled -> StorageMode.SHIELD
+            else -> StorageMode.PLAIN
+        }
+        val tempZip = access.createOpaqueWorkTempFile("zip")
+        val tempExtractDir = File(access.workTempDir, "re_${UUID.randomUUID().toString().replace("-", "")}").apply {
+            access.ensurePrivateDir(this)
+        }
         var restored = 0
         var skippedDuplicates = 0
         try {
-            // Decrypt backup FIRST so wrong password fails immediately before touching DB
             try {
                 context.contentResolver.openInputStream(sourceUri)?.use { input ->
                     BufferedOutputStream(FileOutputStream(tempZip)).use { fos ->
@@ -304,12 +347,7 @@ class MediaExporter(
                 if (!extracted.exists()) continue
 
                 val newUuid = UUID.randomUUID().toString()
-                val destFile = storage.mediaFileByUuid(newUuid, m.extension, encryptAtRest)
-                if (encryptAtRest) {
-                    CryptoManager.encryptFileInPlace(extracted, destFile)
-                } else {
-                    extracted.copyTo(destFile, overwrite = true)
-                }
+                val written = access.writePlainFileToTargetModeAtomic(extracted, targetMode)
                 val meta = storage.processMediaFile(
                     plainTempFile = extracted,
                     uuid = newUuid,
@@ -330,7 +368,7 @@ class MediaExporter(
                         mime = m.mime,
                         type = m.type,
                         extension = m.extension,
-                        size = m.size,
+                        size = written.plainSize.takeIf { it > 0L } ?: m.size,
                         width = m.width,
                         height = m.height,
                         duration = m.duration,
@@ -338,19 +376,24 @@ class MediaExporter(
                         dateImported = System.currentTimeMillis(),
                         albumId = newAlbumId,
                         isFavorite = m.isFavorite,
-                        hash = m.hash,
+                        hash = m.hash.ifBlank { written.sha256 },
                         phash = m.phash,
                         tags = m.tags,
                         dominantColor = m.dominantColor,
                         paletteJson = m.paletteJson.ifBlank { meta.paletteJson },
-                        encrypted = encryptAtRest
+                        encrypted = targetMode == StorageMode.AES,
+                        storageMode = targetMode,
+                        shieldSeed = written.shieldSeed,
+                        shieldRegion = written.shieldRegion,
+                        physicalName = written.physicalName
                     )
                 )
                 restored++
             }
         } finally {
-            tempZip.delete()
-            tempExtractDir.deleteRecursively()
+            access.secureDeleteFile(tempZip, true)
+            access.clearDirectoryContents(tempExtractDir, true)
+            tempExtractDir.delete()
         }
         return BackupRestoreSummary(restoredCount = restored, skippedDuplicates = skippedDuplicates)
     }

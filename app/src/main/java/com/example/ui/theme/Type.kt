@@ -37,7 +37,8 @@ object UmbraTextStyles {
         fontFamily = InstrumentSerifFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 44.sp,
-        lineHeight = 48.sp
+        lineHeight = 46.sp,
+        letterSpacing = (-0.02).em
     )
 
     // Big page titles (Gallery, Albums, Vault, Search, Collection headers): Instrument Serif 40sp
@@ -45,7 +46,8 @@ object UmbraTextStyles {
         fontFamily = InstrumentSerifFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 40.sp,
-        lineHeight = 44.sp
+        lineHeight = 42.sp,
+        letterSpacing = (-0.02).em
     )
 
     // Album names on cards: Instrument Serif 28sp
@@ -53,7 +55,8 @@ object UmbraTextStyles {
         fontFamily = InstrumentSerifFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 28.sp,
-        lineHeight = 32.sp
+        lineHeight = 30.sp,
+        letterSpacing = (-0.015).em
     )
 
     fun displaySerif(sizeSp: Float = 44f, italic: Boolean = false): TextStyle = TextStyle(
@@ -61,7 +64,8 @@ object UmbraTextStyles {
         fontWeight = FontWeight.Normal,
         fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
         fontSize = sizeSp.sp,
-        lineHeight = (sizeSp * 1.12f).sp
+        lineHeight = (sizeSp * 1.08f).sp,
+        letterSpacing = (-0.015).em
     )
 
     // Settings sub-page titles: Inter Tight 28sp 600

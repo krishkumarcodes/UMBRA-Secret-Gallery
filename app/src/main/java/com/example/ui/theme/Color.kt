@@ -13,7 +13,7 @@ object UmbraColors {
     val DarkHairline = Color.White.copy(alpha = 0.08f)
     val DarkTextPrimary = Color(0xFFF5F5F7)
     val DarkTextSecondary = Color(0xFFA3A3AD)
-    val DarkTextTertiary = Color(0xFF6E6E78)
+    val DarkTextTertiary = Color(0xFF8A8A96)
     val DarkOnAccent = Color(0xFF0A0A0C)
 
     // Light theme ("Porcelain")
@@ -23,7 +23,7 @@ object UmbraColors {
     val LightHairline = Color.Black.copy(alpha = 0.08f)
     val LightTextPrimary = Color(0xFF0B0B0F)
     val LightTextSecondary = Color(0xFF5C5C66)
-    val LightTextTertiary = Color(0xFF8E8E99)
+    val LightTextTertiary = Color(0xFF666672)
     val LightOnAccent = Color(0xFFFFFFFF)
 
     // Semantic status colors (subtle, never neon)

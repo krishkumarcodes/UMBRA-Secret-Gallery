@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Halo ring -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.08"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.22"
+        android:strokeWidth="1.5"
+        android:pathData="M60,60 m-40,0 a40,40 0 1,0 80,0 a40,40 0 1,0 -80,0" />
+    <!-- Trash lid -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.88"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,40 L86,40 M49,40 L49,33 C49,31.3 50.3,30 52,30 L68,30 C69.7,30 71,31.3 71,33 L71,40" />
+    <!-- Trash body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.14"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.88"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M39,40 L43,86 C43.4,89.4 46.2,92 49.6,92 L70.4,92 C73.8,92 76.6,89.4 77,86 L81,40 Z" />
+    <!-- Clean inner vertical grooves -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.48"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:pathData="M53,52 L54,79 M67,52 L66,79" />
+    <!-- Subtle sparkle star -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.82"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:pathData="M89,25 L89,33 M85,29 L93,29" />
+</vector>

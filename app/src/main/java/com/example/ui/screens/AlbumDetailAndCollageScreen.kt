@@ -3,8 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,77 +42,79 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import coil.compose.rememberAsyncImagePainter
+import com.example.R
 import com.example.data.db.Album
 import com.example.data.db.AlbumBgType
 import com.example.data.db.AlbumWithStats
 import com.example.data.db.CollageItem
 import com.example.data.db.MediaItem
 import com.example.data.prefs.VaultSettings
-import com.example.data.security.CryptoManager
-import com.example.data.security.PinKeypadHelper
+import com.example.data.vault.VaultSortComparators
+import com.example.data.vault.VaultSortKey
 import com.example.data.vault.VaultThumbKey
 import com.example.ui.components.AppChip
 import com.example.ui.components.AppCircleButton
 import com.example.ui.components.AppSurface
 import com.example.ui.components.AppSurfaceTone
+import com.example.ui.components.BatchExportDialog
+import com.example.ui.components.BatchMoveToAlbumSheet
+import com.example.ui.components.BatchTagsSheet
 import com.example.ui.components.CollectionHeader
-import com.example.ui.components.DialRedCrimson
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FormatUtils
-import com.example.ui.components.GlassCircleButton
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.LocalOverlayController
 import com.example.ui.components.LocalUmbraHaptics
 import com.example.ui.components.MediaThumbnailBox
 import com.example.ui.components.OverlayDialog
 import com.example.ui.components.PhIcon
-import com.example.ui.components.PinDotsRow
-import com.example.ui.components.PinFlowMode
+import com.example.ui.components.SelectionActionDock
+import com.example.ui.components.SelectionTopBar
 import com.example.ui.components.UmbraGridPeekHost
 import com.example.ui.components.UmbraIcons
 import com.example.ui.components.UmbraMenuItem
-import com.example.ui.components.UmbraPinDialPad
-import com.example.ui.components.UmbraPinFlowDialog
 import com.example.ui.components.UmbraSliderRow
 import com.example.ui.components.rememberGridPeekState
+import com.example.ui.components.rememberSaveableSelectedIds
 import com.example.ui.components.umbraGridInteractive
 import com.example.ui.theme.LocalUmbraTheme
+import com.example.ui.theme.UmbraGridLayout
 import com.example.ui.theme.UmbraTextStyles
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 enum class AlbumDetailMode { GRID, MASONRY, COLLAGE }
@@ -123,20 +124,26 @@ enum class AlbumDetailMode { GRID, MASONRY, COLLAGE }
 fun AlbumDetailScreen(
     album: Album,
     allAlbums: List<AlbumWithStats>,
+    allExistingTags: List<String> = emptyList(),
+    topTagNames: List<String> = emptyList(),
     media: List<MediaItem>,
     collageItems: List<CollageItem>,
     settings: VaultSettings,
     thumbVersion: Int = 0,
     scrollToMediaId: Long? = null,
     scrollToNonce: Int = 0,
+    selectionResetNonce: Int = 0,
+    preservedSelectedIds: Set<Long>? = null,
+    preservedSelectionNonce: Int = 0,
+    onSelectionModeChange: (Boolean) -> Unit = {},
     onModalStateChange: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     onOpenMedia: (MediaItem, List<Long>) -> Unit,
+    onCompareItems: (MediaItem, MediaItem) -> Unit = { _, _ -> },
     onUpdateAlbum: (Album) -> Unit,
-    onSetAlbumPin: (Album, String?) -> Unit,
     onDeleteAlbum: (Boolean) -> Unit,
     onMergeAlbum: (Long) -> Unit,
-    onExportToGallery: (List<MediaItem>) -> Unit,
+    onExportToGallery: (List<MediaItem>, Boolean) -> Unit,
     onExportZip: (android.net.Uri) -> Unit,
     onAddCollageMedia: (Long) -> Unit,
     onAddCollageSticker: (String, String) -> Unit,
@@ -144,156 +151,19 @@ fun AlbumDetailScreen(
     onDeleteCollageItem: (Long) -> Unit,
     onExportCollage: (Map<Long, MediaItem>) -> Unit,
     onMoveToAlbum: (List<Long>, Long?) -> Unit = { _, _ -> },
+    onCreateAlbumAndMove: (List<Long>, String) -> Unit = { _, _ -> },
     onSetFavorites: (List<Long>, Boolean) -> Unit = { _, _ -> },
+    onBulkAddTag: (List<Long>, String) -> Unit = { _, _ -> },
+    onSetAlbumCover: (Long, Long) -> Unit = { _, _ -> },
     onShareItems: (List<MediaItem>) -> Unit = {},
     onDeleteItems: (List<Long>) -> Unit = {}
 ) {
     val theme = LocalUmbraTheme.current
     val overlay = LocalOverlayController.current
     val haptics = LocalUmbraHaptics.current
-    val scope = rememberCoroutineScope()
     val peekState = rememberGridPeekState()
 
-    // Per-album PIN gate using the scrambled dial keypad (zero system keyboard)
-    var unlocked by remember(album.id, album.locked) { mutableStateOf(!album.locked) }
-    var pinAttempt by remember { mutableStateOf("") }
-    var albumPinLength by remember { mutableIntStateOf(4) }
-    var pinError by remember { mutableStateOf(false) }
-    val shakeX = remember { Animatable(0f) }
-
-    if (!unlocked) {
-        val scrambledLayout = remember(settings.pinKeypadLayoutEnc) {
-            PinKeypadHelper.decryptLayoutOrFallback(settings.pinKeypadLayoutEnc)
-        }
-
-        fun checkAlbumPin(candidate: String) {
-            if (CryptoManager.verifySecret(candidate, album.pinSalt, album.pinHash)) {
-                unlocked = true
-                pinError = false
-                pinAttempt = ""
-            } else {
-                pinError = true
-                haptics.error()
-                scope.launch {
-                    if (!theme.reduceMotion) {
-                        shakeX.animateTo(18f, tween(45))
-                        shakeX.animateTo(-16f, tween(45))
-                        shakeX.animateTo(10f, tween(45))
-                        shakeX.animateTo(0f, tween(45))
-                    }
-                    delay(550L)
-                    pinAttempt = ""
-                    pinError = false
-                }
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(theme.bg)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-        ) {
-            AppCircleButton(
-                iconRes = UmbraIcons.CaretLeft,
-                contentDescription = "Back",
-                onClick = onBack,
-                modifier = Modifier.align(Alignment.TopStart)
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 52.dp, bottom = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    AppSurface(
-                        shape = CircleShape,
-                        tone = AppSurfaceTone.RAISED,
-                        modifier = Modifier.size(56.dp)
-                    ) {
-                        PhIcon(
-                            resId = UmbraIcons.LockKeyDuotone,
-                            contentDescription = null,
-                            tint = theme.textPrimary,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(26.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = UmbraTextStyles.serifWithItalic("", album.name, " is locked"),
-                        style = UmbraTextStyles.displaySerif(32f),
-                        color = theme.textPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(4, 6).forEach { len ->
-                            AppChip(
-                                label = "$len digits",
-                                selected = albumPinLength == len,
-                                onClick = {
-                                    albumPinLength = len
-                                    pinAttempt = ""
-                                    pinError = false
-                                }
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(18.dp))
-                    PinDotsRow(
-                        pinLength = albumPinLength,
-                        enteredCount = pinAttempt.length,
-                        isError = pinError,
-                        shakeOffsetPx = shakeX.value,
-                        reduceMotion = theme.reduceMotion
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = if (pinError) "Wrong album PIN" else "Enter your album PIN",
-                        style = UmbraTextStyles.Caption,
-                        color = if (pinError) DialRedCrimson else theme.textSecondary
-                    )
-                }
-
-                UmbraPinDialPad(
-                    scrambledLayout = scrambledLayout,
-                    reduceMotion = theme.reduceMotion,
-                    enabled = !pinError,
-                    animateEntrance = true,
-                    onDigit = { digit ->
-                        if (!pinError && pinAttempt.length < albumPinLength) {
-                            val next = pinAttempt + digit
-                            pinAttempt = next
-                            if (next.length == albumPinLength) {
-                                checkAlbumPin(next)
-                            }
-                        }
-                    },
-                    onDelete = {
-                        if (!pinError && pinAttempt.isNotEmpty()) {
-                            pinAttempt = pinAttempt.dropLast(1)
-                        }
-                    },
-                    onClearAll = {
-                        if (!pinError) pinAttempt = ""
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        return
-    }
-
-    var mode by remember { mutableStateOf(AlbumDetailMode.MASONRY) }
+    var mode by rememberSaveable(album.id) { mutableStateOf(AlbumDetailMode.MASONRY) }
     var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showCoverDialog by remember { mutableStateOf(false) }
@@ -302,15 +172,37 @@ fun AlbumDetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showStickerDialog by remember { mutableStateOf(false) }
     var showAddPhotoToCollage by remember { mutableStateOf(false) }
-    var showAlbumPinDialog by remember { mutableStateOf(false) }
-    var sortNewest by remember { mutableStateOf(true) }
-    var selectionMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var sortNewest by rememberSaveable(album.id) { mutableStateOf(true) }
+    var selectionMode by rememberSaveable(album.id) { mutableStateOf(false) }
+    var selectedIds by rememberSaveableSelectedIds("album_sel_${album.id}")
     var showMoveSheet by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var showAddTagSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectionMode) {
+        onSelectionModeChange(selectionMode)
+    }
+
+    LaunchedEffect(selectionResetNonce) {
+        if (selectionResetNonce > 0) {
+            selectionMode = false
+            selectedIds = emptySet()
+            peekState.dismiss()
+        }
+    }
+
+    LaunchedEffect(preservedSelectionNonce) {
+        if (preservedSelectionNonce > 0 && !preservedSelectedIds.isNullOrEmpty()) {
+            selectedIds = preservedSelectedIds
+            selectionMode = true
+        }
+    }
 
     BackHandler {
         when {
             showMoveSheet -> showMoveSheet = false
+            showExportDialog -> showExportDialog = false
+            showAddTagSheet -> showAddTagSheet = false
             selectionMode -> {
                 selectionMode = false
                 selectedIds = emptySet()
@@ -321,7 +213,8 @@ fun AlbumDetailScreen(
 
     val anyModalOpen = showRenameDialog || showCoverDialog || showBgDialog ||
         showMergeDialog || showDeleteDialog || showStickerDialog ||
-        showAddPhotoToCollage || showAlbumPinDialog || showMoveSheet
+        showAddPhotoToCollage || showMoveSheet ||
+        showExportDialog || showAddTagSheet
     LaunchedEffect(anyModalOpen) {
         onModalStateChange(anyModalOpen)
     }
@@ -333,12 +226,35 @@ fun AlbumDetailScreen(
     }
 
     val sortedMedia = remember(media, sortNewest) {
-        if (sortNewest) media.sortedByDescending { it.dateTaken } else media.sortedBy { it.dateTaken }
+        VaultSortComparators.sort(media, if (sortNewest) VaultSortKey.NEWEST else VaultSortKey.OLDEST)
     }
     val orderedIds = remember(sortedMedia) { sortedMedia.map { it.id } }
     val mediaMap = remember(media) { media.associateBy { it.id } }
     val gridState = rememberLazyGridState()
     val staggeredState = rememberLazyStaggeredGridState()
+    val heroCollapseRangePx = with(LocalDensity.current) { 156.dp.toPx() }
+    val heroCollapseFraction by remember(mode, heroCollapseRangePx) {
+        derivedStateOf {
+            if (mode == AlbumDetailMode.COLLAGE) 1f
+            else {
+                val idx = if (mode == AlbumDetailMode.MASONRY) staggeredState.firstVisibleItemIndex else gridState.firstVisibleItemIndex
+                val off = if (mode == AlbumDetailMode.MASONRY) staggeredState.firstVisibleItemScrollOffset else gridState.firstVisibleItemScrollOffset
+                if (idx > 0) 1f else (off / heroCollapseRangePx).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val heroCoverItem = remember(album.coverMediaId, sortedMedia, mediaMap) {
+        album.coverMediaId?.let { mediaMap[it] } ?: sortedMedia.firstOrNull()
+    }
+    val albumMetaText = remember(media) {
+        val countLabel = "${FormatUtils.formatCount(media.size)} ${if (media.size == 1) "item" else "items"}"
+        if (media.isEmpty()) countLabel
+        else {
+            val minD = media.minOf { it.dateTaken }
+            val maxD = media.maxOf { it.dateTaken }
+            "$countLabel · ${FormatUtils.formatMonthDay(minD)} – ${FormatUtils.formatMonthDay(maxD)}"
+        }
+    }
 
     LaunchedEffect(media.size) {
         if (selectionMode) {
@@ -367,146 +283,274 @@ fun AlbumDetailScreen(
     }
 
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomClearance = if (selectionMode) navBottomInset + 96.dp else navBottomInset + 28.dp
+    val bottomClearance = if (selectionMode) navBottomInset + 96.dp else 64.dp + 12.dp + navBottomInset + 24.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .displayCutoutPadding()
     ) {
-        CollectionHeader(
-            title = if (selectionMode) "${selectedIds.size} selected" else album.name,
-            subtitle = if (selectionMode) {
-                "Tap or drag across items to select"
-            } else {
-                "${FormatUtils.formatCount(media.size)} ${if (media.size == 1) "item" else "items"}"
-            },
-            onBack = {
-                if (selectionMode) {
+        if (selectionMode) {
+            SelectionTopBar(
+                selectedCount = selectedIds.size,
+                allSelected = sortedMedia.isNotEmpty() && selectedIds.size >= sortedMedia.size,
+                onClose = {
                     selectionMode = false
                     selectedIds = emptySet()
-                } else {
-                    onBack()
+                },
+                onToggleSelectAll = {
+                    selectedIds = if (selectedIds.size >= sortedMedia.size) emptySet() else orderedIds.toSet()
                 }
-            },
-            actions = {
-                if (selectionMode) {
-                    AppSurface(
-                        shape = CircleShape,
-                        tone = AppSurfaceTone.RAISED,
-                        onClick = { selectedIds = orderedIds.toSet() }
-                    ) {
-                        Text(
-                            text = "Select all",
-                            style = UmbraTextStyles.BodyM,
-                            color = theme.textPrimary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                        )
-                    }
-                    AppSurface(
-                        shape = CircleShape,
-                        colorOverride = theme.accent,
-                        borderColorOverride = theme.accent,
-                        onClick = {
-                            selectionMode = false
-                            selectedIds = emptySet()
-                        }
-                    ) {
-                        Text(
-                            text = "Done",
-                            style = UmbraTextStyles.BodyM,
-                            fontWeight = FontWeight.SemiBold,
-                            color = theme.onAccent,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                        )
-                    }
-                } else {
-                    if (sortedMedia.isNotEmpty() && mode != AlbumDetailMode.COLLAGE) {
-                        AppCircleButton(
-                            iconRes = UmbraIcons.CheckCircle,
-                            contentDescription = "Select",
-                            onClick = { selectionMode = true },
-                            modifier = Modifier.testTag("album_select_btn")
-                        )
-                    }
+            )
+        } else if (mode == AlbumDetailMode.COLLAGE) {
+            CollectionHeader(
+                title = album.name,
+                subtitle = albumMetaText,
+                onBack = onBack,
+                actions = {
                     AppCircleButton(
                         iconRes = UmbraIcons.DotsThree,
                         contentDescription = "Album options",
-                    modifier = Modifier
-                        .onGloballyPositioned { menuAnchorBounds = it.boundsInRoot() }
-                        .testTag("album_detail_menu"),
-                    onClick = {
-                        overlay.showPopupMenu(
-                            key = "album_detail_popup",
-                            anchorBounds = menuAnchorBounds,
-                            items = listOf(
-                                UmbraMenuItem(
-                                    id = "rename",
-                                    label = "Rename",
-                                    iconRes = UmbraIcons.PencilSimple,
-                                    onClick = { showRenameDialog = true }
+                        modifier = Modifier
+                            .onGloballyPositioned { menuAnchorBounds = it.boundsInRoot() }
+                            .testTag("album_detail_menu"),
+                        onClick = {
+                            overlay.showPopupMenu(
+                                key = "album_detail_popup",
+                                anchorBounds = menuAnchorBounds,
+                                items = listOf(
+                                    UmbraMenuItem(
+                                        id = "rename",
+                                        label = "Rename",
+                                        iconRes = UmbraIcons.PencilSimple,
+                                        onClick = { showRenameDialog = true }
+                                    ),
+                                    UmbraMenuItem(
+                                        id = "cover",
+                                        label = "Change cover",
+                                        iconRes = UmbraIcons.ImageSquareDuotone,
+                                        onClick = { showCoverDialog = true }
+                                    ),
+                                    UmbraMenuItem(
+                                        id = "background",
+                                        label = "Change background",
+                                        iconRes = UmbraIcons.PaletteDuotone,
+                                        onClick = { showBgDialog = true }
+                                    ),
+                                    UmbraMenuItem(
+                                        id = "sort",
+                                        label = if (sortNewest) "Sort: Oldest first" else "Sort: Newest first",
+                                        iconRes = UmbraIcons.ArrowsDownUp,
+                                        onClick = { sortNewest = !sortNewest }
+                                    ),
+                                    UmbraMenuItem(
+                                        id = "merge",
+                                        label = "Merge album",
+                                        iconRes = UmbraIcons.StackDuotone,
+                                        onClick = { showMergeDialog = true }
+                                    ),
+                                    UmbraMenuItem(
+                                        id = "export_gallery",
+                                        label = "Export to gallery",
+                                        iconRes = UmbraIcons.Export,
+                                        onClick = { onExportToGallery(sortedMedia, false) }
+                                    ),
+                                    UmbraMenuItem(
+                                        id = "export_zip",
+                                        label = "Export ZIP",
+                                        iconRes = UmbraIcons.ArchiveBoxDuotone,
+                                        onClick = { zipLauncher.launch("${album.name.replace(" ", "_")}.zip") }
+                                    ),
+                                    UmbraMenuItem(
+                                        id = "delete",
+                                        label = "Delete album",
+                                        iconRes = UmbraIcons.Trash,
+                                        isDestructive = true,
+                                        dividerBefore = true,
+                                        onClick = { showDeleteDialog = true }
+                                    )
                                 ),
-                                UmbraMenuItem(
-                                    id = "cover",
-                                    label = "Change cover",
-                                    iconRes = UmbraIcons.ImageSquareDuotone,
-                                    onClick = { showCoverDialog = true }
-                                ),
-                                UmbraMenuItem(
-                                    id = "background",
-                                    label = "Change background",
-                                    iconRes = UmbraIcons.PaletteDuotone,
-                                    onClick = { showBgDialog = true }
-                                ),
-                                UmbraMenuItem(
-                                    id = "sort",
-                                    label = if (sortNewest) "Sort: Oldest first" else "Sort: Newest first",
-                                    iconRes = UmbraIcons.ArrowsDownUp,
-                                    onClick = { sortNewest = !sortNewest }
-                                ),
-                                UmbraMenuItem(
-                                    id = "lock",
-                                    label = if (album.locked) "Remove album lock" else "Lock album",
-                                    iconRes = if (album.locked) UmbraIcons.LockOpen else UmbraIcons.LockKeyDuotone,
-                                    onClick = {
-                                        if (album.locked) onSetAlbumPin(album, null) else showAlbumPinDialog = true
-                                    }
-                                ),
-                                UmbraMenuItem(
-                                    id = "merge",
-                                    label = "Merge album",
-                                    iconRes = UmbraIcons.StackDuotone,
-                                    onClick = { showMergeDialog = true }
-                                ),
-                                UmbraMenuItem(
-                                    id = "export_gallery",
-                                    label = "Export to gallery",
-                                    iconRes = UmbraIcons.Export,
-                                    onClick = { onExportToGallery(sortedMedia) }
-                                ),
-                                UmbraMenuItem(
-                                    id = "export_zip",
-                                    label = "Export ZIP",
-                                    iconRes = UmbraIcons.ArchiveBoxDuotone,
-                                    onClick = { zipLauncher.launch("${album.name.replace(" ", "_")}.zip") }
-                                ),
-                                UmbraMenuItem(
-                                    id = "delete",
-                                    label = "Delete album",
-                                    iconRes = UmbraIcons.Trash,
-                                    isDestructive = true,
-                                    dividerBefore = true,
-                                    onClick = { showDeleteDialog = true }
-                                )
-                            ),
-                            onDismiss = {}
-                        )
-                    }
+                                onDismiss = {}
+                            )
+                        }
                     )
                 }
+            )
+        } else {
+            val heroHeight = lerp(216.dp, 64.dp, heroCollapseFraction)
+            val heroAlpha = (1f - heroCollapseFraction * 1.35f).coerceIn(0f, 1f)
+            val compactAlpha = ((heroCollapseFraction - 0.55f) / 0.45f).coerceIn(0f, 1f)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (heroCollapseFraction < 0.85f) 16.dp else 0.dp)
+                    .height(heroHeight)
+                    .clip(RoundedCornerShape(if (heroCollapseFraction < 0.85f) 28.dp else 0.dp))
+                    .background(if (heroCoverItem != null) Color.Black else theme.surface)
+            ) {
+                if (heroCoverItem != null && heroAlpha > 0.01f) {
+                    Image(
+                        painter = rememberAsyncImagePainter(
+                            model = VaultThumbKey(item = heroCoverItem, targetTierPx = 1536, version = thumbVersion),
+                            filterQuality = FilterQuality.High
+                        ),
+                        contentDescription = album.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = heroAlpha }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = heroAlpha }
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.25f),
+                                        Color.Black.copy(alpha = 0.15f),
+                                        Color.Black.copy(alpha = 0.78f)
+                                    )
+                                )
+                            )
+                    )
+                }
+
+                // Expanded hero title + meta at bottom
+                if (heroAlpha > 0.02f) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                            .graphicsLayer { alpha = heroAlpha }
+                    ) {
+                        Text(
+                            text = album.name,
+                            style = UmbraTextStyles.PageTitleSerif,
+                            color = if (heroCoverItem != null) Color.White else theme.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = albumMetaText,
+                            style = UmbraTextStyles.NumeralsTabularM,
+                            color = if (heroCoverItem != null) Color.White.copy(alpha = 0.82f) else theme.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // Top bar actions + collapsed title
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppCircleButton(
+                        iconRes = UmbraIcons.CaretLeft,
+                        contentDescription = "Back",
+                        onClick = onBack
+                    )
+                    Text(
+                        text = album.name,
+                        style = UmbraTextStyles.TitleM,
+                        color = theme.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp)
+                            .graphicsLayer { alpha = compactAlpha }
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (sortedMedia.isNotEmpty()) {
+                            AppCircleButton(
+                                iconRes = UmbraIcons.CheckCircle,
+                                contentDescription = "Select",
+                                onClick = { selectionMode = true },
+                                modifier = Modifier.testTag("album_select_btn")
+                            )
+                        }
+                        AppCircleButton(
+                            iconRes = UmbraIcons.DotsThree,
+                            contentDescription = "Album options",
+                            modifier = Modifier
+                                .onGloballyPositioned { menuAnchorBounds = it.boundsInRoot() }
+                                .testTag("album_detail_menu"),
+                            onClick = {
+                                overlay.showPopupMenu(
+                                    key = "album_detail_popup",
+                                    anchorBounds = menuAnchorBounds,
+                                    items = listOf(
+                                        UmbraMenuItem(
+                                            id = "rename",
+                                            label = "Rename",
+                                            iconRes = UmbraIcons.PencilSimple,
+                                            onClick = { showRenameDialog = true }
+                                        ),
+                                        UmbraMenuItem(
+                                            id = "cover",
+                                            label = "Change cover",
+                                            iconRes = UmbraIcons.ImageSquareDuotone,
+                                            onClick = { showCoverDialog = true }
+                                        ),
+                                        UmbraMenuItem(
+                                            id = "background",
+                                            label = "Change background",
+                                            iconRes = UmbraIcons.PaletteDuotone,
+                                            onClick = { showBgDialog = true }
+                                        ),
+                                        UmbraMenuItem(
+                                            id = "sort",
+                                            label = if (sortNewest) "Sort: Oldest first" else "Sort: Newest first",
+                                            iconRes = UmbraIcons.ArrowsDownUp,
+                                            onClick = { sortNewest = !sortNewest }
+                                        ),
+                                        UmbraMenuItem(
+                                            id = "merge",
+                                            label = "Merge album",
+                                            iconRes = UmbraIcons.StackDuotone,
+                                            onClick = { showMergeDialog = true }
+                                        ),
+                                        UmbraMenuItem(
+                                            id = "export_gallery",
+                                            label = "Export to gallery",
+                                            iconRes = UmbraIcons.Export,
+                                            onClick = { onExportToGallery(sortedMedia, false) }
+                                        ),
+                                        UmbraMenuItem(
+                                            id = "export_zip",
+                                            label = "Export ZIP",
+                                            iconRes = UmbraIcons.ArchiveBoxDuotone,
+                                            onClick = { zipLauncher.launch("${album.name.replace(" ", "_")}.zip") }
+                                        ),
+                                        UmbraMenuItem(
+                                            id = "delete",
+                                            label = "Delete album",
+                                            iconRes = UmbraIcons.Trash,
+                                            isDestructive = true,
+                                            dividerBefore = true,
+                                            onClick = { showDeleteDialog = true }
+                                        )
+                                    ),
+                                    onDismiss = {}
+                                )
+                            }
+                        )
+                    }
+                }
             }
-        )
+        }
 
         // Compact segmented icon control: Grid / Masonry / Collage
         Box(
@@ -521,7 +565,7 @@ fun AlbumDetailScreen(
                 showTopHighlight = false,
                 modifier = Modifier
                     .width(156.dp)
-                    .height(40.dp)
+                    .height(44.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -574,46 +618,49 @@ fun AlbumDetailScreen(
                 if (sortedMedia.isEmpty()) {
                     EmptyStateView(
                         iconRes = UmbraIcons.ImagesDuotone,
+                        illustrationRes = R.drawable.ill_empty_media,
                         title = UmbraTextStyles.serifWithItalic("Album is ", "empty", "."),
                         subtitle = "Move items here from Gallery or import directly into ${album.name}."
                     )
                 } else {
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = bottomClearance),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .umbraGridInteractive(
-                                gridState = gridState,
-                                orderedIds = orderedIds,
-                                itemsById = mediaMap,
-                                peekEnabled = settings.previewOnLongPress,
-                                selectionMode = selectionMode,
-                                selectedIds = selectedIds,
-                                peekState = peekState,
-                                onTapItem = { item ->
-                                    if (selectionMode) toggleSelect(item.id)
-                                    else onOpenMedia(item, orderedIds)
-                                },
-                                onOpenViewer = { onOpenMedia(it, orderedIds) },
-                                onSelectionModeChange = { selectionMode = it },
-                                onSelectedIdsChange = { selectedIds = it }
-                            )
-                    ) {
-                        items(sortedMedia, key = { it.id }, contentType = { "album_grid_item" }) { item ->
-                            MediaThumbnailBox(
-                                item = item,
-                                cornerRadius = 16.dp,
-                                isSelected = item.id in selectedIds,
-                                selectionMode = selectionMode,
-                                thumbVersion = thumbVersion,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                            )
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val gridCols = UmbraGridLayout.adaptiveGridColumns(maxWidth.value.toInt())
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(gridCols),
+                            userScrollEnabled = peekState.activeItem == null,
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = bottomClearance),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .umbraGridInteractive(
+                                    gridState = gridState,
+                                    orderedIds = orderedIds,
+                                    itemsById = mediaMap,
+                                    selectionMode = selectionMode,
+                                    selectedIds = selectedIds,
+                                    peekState = peekState,
+                                    onTapItem = { item ->
+                                        if (selectionMode) toggleSelect(item.id)
+                                        else onOpenMedia(item, orderedIds)
+                                    },
+                                    onSelectionModeChange = { selectionMode = it },
+                                    onSelectedIdsChange = { selectedIds = it }
+                                )
+                        ) {
+                            items(sortedMedia, key = { it.id }, contentType = { "album_grid_item" }) { item ->
+                                MediaThumbnailBox(
+                                    item = item,
+                                    cornerRadius = 16.dp,
+                                    isSelected = item.id in selectedIds,
+                                    selectionMode = selectionMode,
+                                    thumbVersion = thumbVersion,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -623,49 +670,52 @@ fun AlbumDetailScreen(
                 if (sortedMedia.isEmpty()) {
                     EmptyStateView(
                         iconRes = UmbraIcons.ImagesDuotone,
+                        illustrationRes = R.drawable.ill_empty_media,
                         title = UmbraTextStyles.serifWithItalic("Album is ", "empty", "."),
                         subtitle = "Move items here from Gallery or import directly into ${album.name}."
                     )
                 } else {
-                    LazyVerticalStaggeredGrid(
-                        state = staggeredState,
-                        columns = StaggeredGridCells.Fixed(2),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = bottomClearance),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalItemSpacing = 6.dp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .umbraGridInteractive(
-                                staggeredGridState = staggeredState,
-                                orderedIds = orderedIds,
-                                itemsById = mediaMap,
-                                peekEnabled = settings.previewOnLongPress,
-                                selectionMode = selectionMode,
-                                selectedIds = selectedIds,
-                                peekState = peekState,
-                                onTapItem = { item ->
-                                    if (selectionMode) toggleSelect(item.id)
-                                    else onOpenMedia(item, orderedIds)
-                                },
-                                onOpenViewer = { onOpenMedia(it, orderedIds) },
-                                onSelectionModeChange = { selectionMode = it },
-                                onSelectedIdsChange = { selectedIds = it }
-                            )
-                    ) {
-                        staggeredItems(sortedMedia, key = { it.id }, contentType = { "album_masonry_item" }) { item ->
-                            val aspect = if (item.width > 0 && item.height > 0) {
-                                (item.width.toFloat() / item.height.toFloat()).coerceIn(0.6f, 1.45f)
-                            } else if (item.id % 2L == 0L) 0.74f else 1.12f
-                            MediaThumbnailBox(
-                                item = item,
-                                cornerRadius = 16.dp,
-                                isSelected = item.id in selectedIds,
-                                selectionMode = selectionMode,
-                                thumbVersion = thumbVersion,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(aspect)
-                            )
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val masonryCols = UmbraGridLayout.adaptiveMasonryColumns(maxWidth.value.toInt())
+                        LazyVerticalStaggeredGrid(
+                            state = staggeredState,
+                            columns = StaggeredGridCells.Fixed(masonryCols),
+                            userScrollEnabled = peekState.activeItem == null,
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = bottomClearance),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalItemSpacing = 6.dp,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .umbraGridInteractive(
+                                    staggeredGridState = staggeredState,
+                                    orderedIds = orderedIds,
+                                    itemsById = mediaMap,
+                                    selectionMode = selectionMode,
+                                    selectedIds = selectedIds,
+                                    peekState = peekState,
+                                    onTapItem = { item ->
+                                        if (selectionMode) toggleSelect(item.id)
+                                        else onOpenMedia(item, orderedIds)
+                                    },
+                                    onSelectionModeChange = { selectionMode = it },
+                                    onSelectedIdsChange = { selectedIds = it }
+                                )
+                        ) {
+                            staggeredItems(sortedMedia, key = { it.id }, contentType = { "album_masonry_item" }) { item ->
+                                val aspect = if (item.width > 0 && item.height > 0) {
+                                    (item.width.toFloat() / item.height.toFloat()).coerceIn(0.6f, 1.45f)
+                                } else if (item.id % 2L == 0L) 0.74f else 1.12f
+                                MediaThumbnailBox(
+                                    item = item,
+                                    cornerRadius = 16.dp,
+                                    isSelected = item.id in selectedIds,
+                                    selectionMode = selectionMode,
+                                    thumbVersion = thumbVersion,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(aspect)
+                                )
+                            }
                         }
                     }
                 }
@@ -736,23 +786,27 @@ fun AlbumDetailScreen(
                                                     .clip(RoundedCornerShape(20.dp))
                                                     .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
                                             )
-                                            GlassSurface(
-                                                shape = CircleShape,
-                                                overPhoto = true,
-                                                onClick = { onDeleteCollageItem(ci.id) },
+                                            Box(
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
-                                                    .padding(6.dp)
-                                                    .size(26.dp)
+                                                    .minimumInteractiveComponentSize()
+                                                    .clickable { onDeleteCollageItem(ci.id) },
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                PhIcon(
-                                                    resId = UmbraIcons.Close,
-                                                    contentDescription = "Remove",
-                                                    tint = Color.White,
-                                                    modifier = Modifier
-                                                        .align(Alignment.Center)
-                                                        .size(12.dp)
-                                                )
+                                                GlassSurface(
+                                                    shape = CircleShape,
+                                                    overPhoto = true,
+                                                    modifier = Modifier.size(26.dp)
+                                                ) {
+                                                    PhIcon(
+                                                        resId = UmbraIcons.Close,
+                                                        contentDescription = "Remove",
+                                                        tint = Color.White,
+                                                        modifier = Modifier
+                                                            .align(Alignment.Center)
+                                                            .size(12.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -776,13 +830,13 @@ fun AlbumDetailScreen(
                         }
                     }
 
-                    // Collage bottom floating glass toolbar
+                    // Collage bottom floating glass toolbar (positioned cleanly above FloatingGlassNav)
                     GlassSurface(
                         shape = CircleShape,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = 14.dp)
+                            .padding(bottom = 86.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -811,100 +865,97 @@ fun AlbumDetailScreen(
         }
     }
 
-        if (selectionMode && selectedIds.isNotEmpty()) {
-            val selectedItems = sortedMedia.filter { it.id in selectedIds }
-            GlassSurface(
-                shape = RoundedCornerShape(32.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.Stack,
-                        contentDescription = "Move to album",
-                        overPhoto = false,
-                        onClick = { showMoveSheet = true }
-                    )
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.Heart,
-                        contentDescription = "Favorite",
-                        overPhoto = false,
-                        onClick = {
-                            onSetFavorites(selectedIds.toList(), true)
-                            selectionMode = false
-                            selectedIds = emptySet()
-                        }
-                    )
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.ShareNetwork,
-                        contentDescription = "Share",
-                        overPhoto = false,
-                        onClick = { onShareItems(selectedItems) }
-                    )
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.Export,
-                        contentDescription = "Export to gallery",
-                        overPhoto = false,
-                        onClick = {
-                            onExportToGallery(selectedItems)
-                            selectionMode = false
-                            selectedIds = emptySet()
-                        }
-                    )
-                    GlassCircleButton(
-                        iconRes = UmbraIcons.Trash,
-                        contentDescription = "Delete",
-                        tint = theme.destructive,
-                        overPhoto = false,
-                        onClick = {
-                            onDeleteItems(selectedIds.toList())
-                            selectionMode = false
-                            selectedIds = emptySet()
-                        }
-                    )
-                }
-            }
+        val selectedItems = remember(sortedMedia, selectedIds) {
+            sortedMedia.filter { it.id in selectedIds }
+        }
+
+        if (selectionMode && selectedItems.isNotEmpty()) {
+            SelectionActionDock(
+                selectedItems = selectedItems,
+                onFavoriteToggle = {
+                    val anyNotFav = selectedItems.any { !it.isFavorite }
+                    onSetFavorites(selectedIds.toList(), anyNotFav)
+                },
+                onOpenMoveSheet = { showMoveSheet = true },
+                onShare = {
+                    if (selectedItems.size > 100) {
+                        overlay.showSnackbar("You can share up to 100 items at once")
+                    } else {
+                        onShareItems(selectedItems)
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    }
+                },
+                onOpenExportDialog = { showExportDialog = true },
+                onOpenAddTagSheet = { showAddTagSheet = true },
+                onSetAlbumCover = {
+                    val target = selectedItems.firstOrNull() ?: return@SelectionActionDock
+                    onSetAlbumCover(album.id, target.id)
+                    selectionMode = false
+                    selectedIds = emptySet()
+                },
+                onCompare = { a, b -> onCompareItems(a, b) },
+                onSelectNone = { selectedIds = emptySet() },
+                onDelete = {
+                    val toDelete = selectedIds.toList()
+                    selectionMode = false
+                    selectedIds = emptySet()
+                    onDeleteItems(toDelete)
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 
     UmbraGridPeekHost(state = peekState, thumbVersion = thumbVersion)
 
     if (showMoveSheet) {
-        MoveToAlbumDialog(
+        BatchMoveToAlbumSheet(
+            selectedCount = selectedIds.size,
             albums = allAlbums,
+            currentAlbumId = album.id,
             onDismiss = { showMoveSheet = false },
             onSelectAlbum = { albId ->
-                onMoveToAlbum(selectedIds.toList(), albId)
+                val ids = selectedIds.toList()
                 showMoveSheet = false
                 selectionMode = false
                 selectedIds = emptySet()
+                onMoveToAlbum(ids, albId)
+            },
+            onCreateAlbumAndMove = { newName ->
+                val ids = selectedIds.toList()
+                showMoveSheet = false
+                selectionMode = false
+                selectedIds = emptySet()
+                onCreateAlbumAndMove(ids, newName)
             }
         )
     }
 
-    if (showAlbumPinDialog) {
-        UmbraPinFlowDialog(
-            mode = PinFlowMode.SET_PIN,
-            currentPinLength = settings.pinLength,
-            existingEncryptedLayout = settings.pinKeypadLayoutEnc,
-            reduceMotion = theme.reduceMotion,
-            skipRecoveryPrompt = true,
-            onDismiss = { showAlbumPinDialog = false },
-            onComplete = { pin, _, _, _, _ ->
-                if (!pin.isNullOrBlank()) {
-                    onSetAlbumPin(album, pin)
-                }
-                showAlbumPinDialog = false
+    if (showExportDialog) {
+        val selectedItems = sortedMedia.filter { it.id in selectedIds }
+        BatchExportDialog(
+            selectedCount = selectedItems.size,
+            onDismiss = { showExportDialog = false },
+            onConfirmExport = { removeAfterExport ->
+                showExportDialog = false
+                selectionMode = false
+                selectedIds = emptySet()
+                onExportToGallery(selectedItems, removeAfterExport)
             }
+        )
+    }
+
+    if (showAddTagSheet) {
+        val selectedItems = sortedMedia.filter { it.id in selectedIds }
+        BatchTagsSheet(
+            selectedItems = selectedItems,
+            allExistingTags = allExistingTags,
+            topTagNames = topTagNames,
+            onAddTagToSelected = { tag ->
+                onBulkAddTag(selectedIds.toList(), tag)
+            },
+            onDismiss = { showAddTagSheet = false }
         )
     }
 
@@ -1078,6 +1129,14 @@ fun AlbumDetailScreen(
                 onValueChange = { emoji = it.take(4) },
                 label = { Text("Emoji") },
                 singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = theme.textPrimary,
+                    unfocusedTextColor = theme.textPrimary,
+                    focusedBorderColor = theme.accent,
+                    unfocusedBorderColor = theme.hairline,
+                    focusedLabelColor = theme.textSecondary,
+                    unfocusedLabelColor = theme.textSecondary
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -1085,6 +1144,14 @@ fun AlbumDetailScreen(
                 onValueChange = { label = it },
                 label = { Text("Label (e.g. Kyoto)") },
                 singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = theme.textPrimary,
+                    unfocusedTextColor = theme.textPrimary,
+                    focusedBorderColor = theme.accent,
+                    unfocusedBorderColor = theme.hairline,
+                    focusedLabelColor = theme.textSecondary,
+                    unfocusedLabelColor = theme.textSecondary
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

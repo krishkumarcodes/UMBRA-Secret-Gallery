@@ -4,9 +4,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,12 +113,19 @@ fun OnboardingScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .displayCutoutPadding()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter),
+                .fillMaxSize()
+                .widthIn(max = 560.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -227,7 +237,7 @@ fun OnboardingScreen(
                     )
                 }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppSurface(
                         shape = CircleShape,
                         tone = AppSurfaceTone.RAISED,
@@ -238,11 +248,14 @@ fun OnboardingScreen(
                     ) {
                         Text(
                             text = "Set PIN",
-                            style = UmbraTextStyles.BodyLSemiBold,
+                            style = UmbraTextStyles.BodyM,
+                            fontWeight = FontWeight.SemiBold,
                             color = theme.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .padding(horizontal = 18.dp)
+                                .padding(horizontal = 16.dp)
                         )
                     }
                     AppSurface(
@@ -256,15 +269,19 @@ fun OnboardingScreen(
                     ) {
                         Text(
                             text = "Continue",
-                            style = UmbraTextStyles.BodyLSemiBold,
+                            style = UmbraTextStyles.BodyM,
+                            fontWeight = FontWeight.SemiBold,
                             color = theme.onAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .padding(horizontal = 22.dp)
+                                .padding(horizontal = 18.dp)
                         )
                     }
                 }
             }
+        }
         }
     }
 
@@ -292,17 +309,21 @@ private fun OnboardingPage(
     extraContent: (@Composable () -> Unit)? = null
 ) {
     val theme = LocalUmbraTheme.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.Center
-    ) {
-        Canvas(
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isCompact = maxHeight < 520.dp
+        val headSize = if (isCompact) 32.sp else 40.sp
+        val headLineHeight = if (isCompact) 36.sp else 44.sp
+        Column(
             modifier = Modifier
-                .size(96.dp)
-                .padding(bottom = 24.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.Center
         ) {
+            Canvas(
+                modifier = Modifier
+                    .size(if (isCompact) 64.dp else 96.dp)
+                    .padding(bottom = if (isCompact) 12.dp else 24.dp)
+            ) {
             val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
             val lineColor = theme.textPrimary.copy(alpha = 0.85f)
             val subtleColor = theme.textSecondary.copy(alpha = 0.45f)
@@ -375,7 +396,7 @@ private fun OnboardingPage(
                         fontFamily = InstrumentSerifFamily,
                         fontStyle = FontStyle.Normal,
                         fontWeight = FontWeight.Normal,
-                        fontSize = 40.sp
+                        fontSize = headSize
                     )
                 ) {
                     append(headlinePlain)
@@ -385,13 +406,13 @@ private fun OnboardingPage(
                         fontFamily = InstrumentSerifFamily,
                         fontStyle = FontStyle.Italic,
                         fontWeight = FontWeight.Normal,
-                        fontSize = 40.sp
+                        fontSize = headSize
                     )
                 ) {
                     append(headlineItalic)
                 }
             },
-            lineHeight = 44.sp,
+            lineHeight = headLineHeight,
             color = theme.textPrimary
         )
 
@@ -404,6 +425,7 @@ private fun OnboardingPage(
         )
 
         extraContent?.invoke()
+        }
     }
 }
 

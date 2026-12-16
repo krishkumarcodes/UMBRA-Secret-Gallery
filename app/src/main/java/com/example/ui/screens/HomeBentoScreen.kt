@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -40,11 +42,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.rememberAsyncImagePainter
+import com.example.R
 import com.example.data.db.AlbumWithStats
 import com.example.data.db.MediaItem
 import com.example.data.prefs.VaultSettings
@@ -54,22 +60,17 @@ import com.example.ui.components.AppSurface
 import com.example.ui.components.AppSurfaceTone
 import com.example.ui.components.FormatUtils
 import com.example.ui.components.GlassCircleButton
-import com.example.ui.components.GridPeekState
 import com.example.ui.components.PhIcon
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.UmbraCrescentLogo
 import com.example.ui.components.UmbraGridPeekHost
 import com.example.ui.components.UmbraIcons
-import com.example.ui.components.UmbraSwitch
 import com.example.ui.components.gridPeekGesture
 import com.example.ui.components.rememberGridPeekState
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.UmbraColors
 import com.example.ui.theme.UmbraTextStyles
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun HomeBentoScreen(
@@ -87,6 +88,7 @@ fun HomeBentoScreen(
     thumbVersion: Int = 0,
     scrollToMediaId: Long? = null,
     scrollToNonce: Int = 0,
+    scrollToTopNonce: Int = 0,
     onScrollDirectionChange: (Boolean) -> Unit,
     onOpenGallery: () -> Unit,
     onOpenAlbums: () -> Unit,
@@ -96,7 +98,6 @@ fun HomeBentoScreen(
     onOpenTrash: () -> Unit,
     onOpenSecurity: () -> Unit,
     onOpenStorage: () -> Unit,
-    onToggleTheme: () -> Unit,
     onImportClick: () -> Unit,
     onOpenMedia: (MediaItem) -> Unit
 ) {
@@ -109,6 +110,16 @@ fun HomeBentoScreen(
         if (scrollToNonce <= 0 || scrollToMediaId == null) return@LaunchedEffect
         val idx = recentMedia.indexOfFirst { it.id == scrollToMediaId }
         if (idx >= 0) recentRowState.scrollToItem(idx)
+    }
+
+    LaunchedEffect(scrollToTopNonce) {
+        if (scrollToTopNonce <= 0) return@LaunchedEffect
+        if (theme.reduceMotion) {
+            listState.scrollToItem(0)
+        } else {
+            if (listState.firstVisibleItemIndex > 12) listState.scrollToItem(8)
+            listState.animateScrollToItem(0)
+        }
     }
 
     var previousIndex by remember { mutableIntStateOf(0) }
@@ -143,22 +154,35 @@ fun HomeBentoScreen(
         hour < 18 -> "afternoon"
         else -> "evening"
     }
-    val weekday = remember { SimpleDateFormat("EEEE", Locale.getDefault()).format(Date()) }
+    val weekday = remember { FormatUtils.formatWeekday() }
     val latestPhoto = recentMedia.firstOrNull()
+
+    val albumsHeroCover = remember(albums, allMediaMap) {
+        albums.firstNotNullOfOrNull { alb -> alb.coverMediaId?.let { allMediaMap[it] } }
+    }
+    val favoriteCover = remember(allMediaMap) {
+        allMediaMap.values
+            .asSequence()
+            .filter { it.isFavorite && !it.isTrashed }
+            .maxByOrNull { it.dateTaken }
+    }
 
     LazyColumn(
         state = listState,
+        horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(top = 8.dp, bottom = bottomClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .displayCutoutPadding()
     ) {
-        // 1. Top Bar (56dp): left 36dp logo + PIN/Lock status pill; right 44dp Search button
+        // 1. Top Bar: 36dp logo + status chip on the left, circular 44dp Search button on the right (§8)
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 720.dp)
                     .height(56.dp)
                     .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -175,6 +199,21 @@ fun HomeBentoScreen(
                         onClick = onOpenSecurity,
                         modifier = Modifier.testTag("home_status_pill")
                     ) {
+                        val shieldIconRes = if (settings.encryptFilesAtRest) {
+                            UmbraIcons.ShieldCheck
+                        } else {
+                            UmbraIcons.Shield
+                        }
+                        val shieldTint = when {
+                            settings.encryptFilesAtRest -> theme.success
+                            settings.shieldStorageEnabled -> theme.textPrimary
+                            else -> theme.textTertiary
+                        }
+                        val shieldLabel = when {
+                            settings.encryptFilesAtRest -> "AES"
+                            settings.shieldStorageEnabled -> "Shield"
+                            else -> "Standard"
+                        }
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -187,9 +226,17 @@ fun HomeBentoScreen(
                                     .background(if (settings.pinEnabled) theme.success else theme.textTertiary)
                             )
                             Text(
-                                text = if (settings.pinEnabled) "Unlocked" else "No PIN",
+                                text = "$shieldLabel · ${if (settings.pinEnabled) "Unlocked" else "No PIN"}",
                                 style = UmbraTextStyles.Caption,
-                                color = theme.textPrimary
+                                color = theme.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            PhIcon(
+                                resId = shieldIconRes,
+                                contentDescription = shieldLabel,
+                                tint = shieldTint,
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
@@ -199,48 +246,59 @@ fun HomeBentoScreen(
                     iconRes = UmbraIcons.MagnifyingGlass,
                     contentDescription = "Search vault",
                     onClick = onOpenSearch,
+                    size = 44.dp,
                     modifier = Modifier.testTag("home_search_btn")
                 )
             }
         }
 
-        // 2. Greeting Block: Caption weekday + Instrument Serif "Your vault."
+        // 2. Greeting Block: Caption weekday + Instrument Serif 44sp "Your vault."
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 720.dp)
                     .padding(horizontal = 20.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = "$weekday $partOfDay",
                     style = UmbraTextStyles.Caption,
-                    color = theme.textSecondary
+                    color = theme.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = UmbraTextStyles.serifWithItalic("Your ", "vault."),
-                    style = UmbraTextStyles.DisplaySerif,
+                    style = UmbraTextStyles.displaySerif(44f),
                     color = theme.textPrimary
                 )
             }
         }
 
-        // 3. Library Hero Tile (full width, 168dp tall, static crisp cover)
+        // 3. Library Hero Card (200dp tall, radius 28dp): crisp latest photo or calm two-tone illustration
         item {
             AppSurface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 tone = AppSurfaceTone.SURFACE,
                 onClick = onOpenGallery,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 720.dp)
                     .padding(horizontal = 20.dp)
-                    .height(168.dp)
+                    .height(200.dp)
                     .testTag("bento_library_tile")
             ) {
                 if (latestPhoto != null) {
                     Image(
                         painter = rememberAsyncImagePainter(
-                            model = VaultThumbKey(item = latestPhoto, targetTierPx = 768, version = thumbVersion)
+                            model = VaultThumbKey(
+                                item = latestPhoto,
+                                targetTierPx = 1536,
+                                version = thumbVersion,
+                                forceFullTier = true
+                            ),
+                            filterQuality = FilterQuality.High
                         ),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
@@ -253,16 +311,27 @@ fun HomeBentoScreen(
                                 Brush.verticalGradient(
                                     colors = listOf(
                                         Color.Black.copy(alpha = 0.08f),
-                                        Color.Black.copy(alpha = 0.65f)
+                                        Color.Black.copy(alpha = 0.70f)
                                     )
                                 )
                             )
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = R.drawable.ill_empty_media),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(theme.textTertiary.copy(alpha = 0.35f)),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 24.dp)
+                            .size(120.dp)
                     )
                 }
 
                 val hasCover = latestPhoto != null
                 val primaryOnTile = if (hasCover) Color(0xFFF5F5F7) else theme.textPrimary
-                val secondaryOnTile = if (hasCover) Color(0xFFF5F5F7).copy(alpha = 0.78f) else theme.textSecondary
+                val secondaryOnTile = if (hasCover) Color(0xFFF5F5F7).copy(alpha = 0.80f) else theme.textSecondary
 
                 Box(
                     modifier = Modifier
@@ -274,7 +343,7 @@ fun HomeBentoScreen(
                             iconRes = UmbraIcons.ArrowUpRight,
                             contentDescription = "Open gallery",
                             onClick = onOpenGallery,
-                            size = 36.dp,
+                            size = 44.dp,
                             overPhoto = true,
                             modifier = Modifier.align(Alignment.TopEnd)
                         )
@@ -283,7 +352,7 @@ fun HomeBentoScreen(
                             iconRes = UmbraIcons.ArrowUpRight,
                             contentDescription = "Open gallery",
                             onClick = onOpenGallery,
-                            size = 36.dp,
+                            size = 44.dp,
                             modifier = Modifier.align(Alignment.TopEnd)
                         )
                     }
@@ -317,11 +386,12 @@ fun HomeBentoScreen(
             }
         }
 
-        // 4. Two Tiles in a row (168dp tall, 12dp gap): Albums & Favorites
+        // 4. Albums & Favorites tiles (168dp tall, 12dp gap; real cover image w/ gradient when available)
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 720.dp)
                     .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -334,85 +404,126 @@ fun HomeBentoScreen(
                         .height(168.dp)
                         .testTag("bento_albums_tile")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(20.dp)
-                    ) {
-                        Text(
-                            text = "Albums",
-                            style = UmbraTextStyles.Caption,
-                            color = theme.textSecondary,
-                            modifier = Modifier.align(Alignment.TopStart)
-                        )
-                        AppCircleButton(
-                            iconRes = UmbraIcons.ArrowUpRight,
-                            contentDescription = "Open albums",
-                            onClick = onOpenAlbums,
-                            size = 36.dp,
-                            modifier = Modifier.align(Alignment.TopEnd)
-                        )
-
-                        val coverItems = albums.mapNotNull { alb ->
-                            alb.coverMediaId?.let { allMediaMap[it] }
-                        }.take(3)
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .padding(top = 6.dp)
-                        ) {
-                            if (coverItems.isEmpty()) {
-                                repeat(3) { idx ->
-                                    Box(
-                                        modifier = Modifier
-                                            .offset(x = (idx * -10).dp)
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(theme.surfaceRaised)
-                                            .border(1.dp, theme.hairline, RoundedCornerShape(14.dp))
-                                    ) {
-                                        if (idx == 0) {
-                                            PhIcon(
-                                                resId = UmbraIcons.StackDuotone,
-                                                contentDescription = null,
-                                                tint = theme.textSecondary,
-                                                modifier = Modifier
-                                                    .align(Alignment.Center)
-                                                    .size(22.dp)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (albumsHeroCover != null) {
+                            Image(
+                                painter = rememberAsyncImagePainter(
+                                    model = VaultThumbKey(item = albumsHeroCover, targetTierPx = 768, version = thumbVersion)
+                                ),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.Black.copy(alpha = 0.12f),
+                                                Color.Black.copy(alpha = 0.72f)
                                             )
+                                        )
+                                    )
+                            )
+                        }
+
+                        val hasAlbCover = albumsHeroCover != null
+                        val titleColor = if (hasAlbCover) Color(0xFFF5F5F7) else theme.textPrimary
+                        val subColor = if (hasAlbCover) Color(0xFFF5F5F7).copy(alpha = 0.78f) else theme.textSecondary
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp)
+                        ) {
+                            if (!hasAlbCover) {
+                                AppSurface(
+                                    shape = CircleShape,
+                                    tone = AppSurfaceTone.RAISED,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .align(Alignment.TopStart)
+                                ) {
+                                    PhIcon(
+                                        resId = UmbraIcons.StackDuotone,
+                                        contentDescription = "Albums",
+                                        tint = theme.textPrimary,
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .size(24.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "Albums",
+                                    style = UmbraTextStyles.Caption,
+                                    color = subColor,
+                                    modifier = Modifier.align(Alignment.TopStart)
+                                )
+                            }
+
+                            if (hasAlbCover) {
+                                GlassCircleButton(
+                                    iconRes = UmbraIcons.ArrowUpRight,
+                                    contentDescription = "Open albums",
+                                    onClick = onOpenAlbums,
+                                    size = 44.dp,
+                                    overPhoto = true,
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                )
+                            } else {
+                                AppCircleButton(
+                                    iconRes = UmbraIcons.ArrowUpRight,
+                                    contentDescription = "Open albums",
+                                    onClick = onOpenAlbums,
+                                    size = 44.dp,
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                )
+                            }
+
+                            Column(modifier = Modifier.align(Alignment.BottomStart)) {
+                                if (!hasAlbCover) {
+                                    val coverItems = albums.mapNotNull { alb ->
+                                        alb.coverMediaId?.let { allMediaMap[it] }
+                                    }.take(3)
+                                    if (coverItems.isNotEmpty()) {
+                                        Row(modifier = Modifier.padding(bottom = 6.dp)) {
+                                            coverItems.forEachIndexed { idx, media ->
+                                                Image(
+                                                    painter = rememberAsyncImagePainter(
+                                                        model = VaultThumbKey(item = media, targetTierPx = 160, version = thumbVersion)
+                                                    ),
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .offset(x = (idx * -8).dp)
+                                                        .size(28.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .border(1.dp, theme.surface, RoundedCornerShape(10.dp))
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            } else {
-                                coverItems.forEachIndexed { idx, media ->
-                                    Image(
-                                        painter = rememberAsyncImagePainter(
-                                            model = VaultThumbKey(item = media, targetTierPx = 160, version = thumbVersion)
-                                        ),
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .offset(x = (idx * -10).dp)
-                                            .size(46.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .border(1.5.dp, theme.surface, RoundedCornerShape(14.dp))
-                                    )
-                                }
+                                Text(
+                                    text = FormatUtils.formatCount(albums.size),
+                                    style = UmbraTextStyles.NumeralsLarge,
+                                    color = titleColor
+                                )
+                                Text(
+                                    text = if (albums.size == 1) "Album" else "Albums",
+                                    style = UmbraTextStyles.BodyM,
+                                    color = subColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-
-                        Text(
-                            text = "${albums.size} ${if (albums.size == 1) "album" else "albums"}",
-                            style = UmbraTextStyles.BodyLSemiBold,
-                            color = theme.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.align(Alignment.BottomStart)
-                        )
                     }
                 }
 
-                // Favorites tile (28dp duotone icon in 44dp circular tile)
+                // Favorites tile (168dp tall, real cover if available, otherwise 44dp icon tile)
                 AppSurface(
                     shape = RoundedCornerShape(24.dp),
                     tone = AppSurfaceTone.SURFACE,
@@ -422,59 +533,112 @@ fun HomeBentoScreen(
                         .height(168.dp)
                         .testTag("bento_favorites_tile")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(20.dp)
-                    ) {
-                        AppSurface(
-                            shape = CircleShape,
-                            tone = AppSurfaceTone.RAISED,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .align(Alignment.TopStart)
-                        ) {
-                            PhIcon(
-                                resId = UmbraIcons.HeartDuotone,
-                                contentDescription = "Favorites",
-                                tint = theme.textPrimary,
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (favoriteCover != null) {
+                            Image(
+                                painter = rememberAsyncImagePainter(
+                                    model = VaultThumbKey(item = favoriteCover, targetTierPx = 768, version = thumbVersion)
+                                ),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
                                 modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(28.dp)
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.Black.copy(alpha = 0.12f),
+                                                Color.Black.copy(alpha = 0.72f)
+                                            )
+                                        )
+                                    )
                             )
                         }
 
-                        AppCircleButton(
-                            iconRes = UmbraIcons.ArrowUpRight,
-                            contentDescription = "Open favorites",
-                            onClick = onOpenFavorites,
-                            size = 36.dp,
-                            modifier = Modifier.align(Alignment.TopEnd)
-                        )
+                        val hasFavCover = favoriteCover != null
+                        val titleColor = if (hasFavCover) Color(0xFFF5F5F7) else theme.textPrimary
+                        val subColor = if (hasFavCover) Color(0xFFF5F5F7).copy(alpha = 0.78f) else theme.textSecondary
 
-                        Column(modifier = Modifier.align(Alignment.BottomStart)) {
-                            Text(
-                                text = FormatUtils.formatCount(favoriteCount),
-                                style = UmbraTextStyles.NumeralsLarge,
-                                color = theme.textPrimary
-                            )
-                            Text(
-                                text = "Favorites",
-                                style = UmbraTextStyles.BodyM,
-                                color = theme.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp)
+                        ) {
+                            if (!hasFavCover) {
+                                AppSurface(
+                                    shape = CircleShape,
+                                    tone = AppSurfaceTone.RAISED,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .align(Alignment.TopStart)
+                                ) {
+                                    PhIcon(
+                                        resId = UmbraIcons.HeartDuotone,
+                                        contentDescription = "Favorites",
+                                        tint = theme.textPrimary,
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .size(24.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "Favorites",
+                                    style = UmbraTextStyles.Caption,
+                                    color = subColor,
+                                    modifier = Modifier.align(Alignment.TopStart)
+                                )
+                            }
+
+                            if (hasFavCover) {
+                                GlassCircleButton(
+                                    iconRes = UmbraIcons.ArrowUpRight,
+                                    contentDescription = "Open favorites",
+                                    onClick = onOpenFavorites,
+                                    size = 44.dp,
+                                    overPhoto = true,
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                )
+                            } else {
+                                AppCircleButton(
+                                    iconRes = UmbraIcons.ArrowUpRight,
+                                    contentDescription = "Open favorites",
+                                    onClick = onOpenFavorites,
+                                    size = 44.dp,
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                )
+                            }
+
+                            Column(modifier = Modifier.align(Alignment.BottomStart)) {
+                                Text(
+                                    text = FormatUtils.formatCount(favoriteCount),
+                                    style = UmbraTextStyles.NumeralsLarge,
+                                    color = titleColor
+                                )
+                                Text(
+                                    text = "Favorites",
+                                    style = UmbraTextStyles.BodyM,
+                                    color = subColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 5. Recently imported: header + horizontal 72dp circular thumbnails or "Nothing imported yet."
+        // 5. Recently imported (28dp section gap above): clock header + "See all" + 72dp circular thumbnails
         item {
-            Column {
-                Spacer(modifier = Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 720.dp)
+                    .padding(top = 16.dp)
+            ) {
                 SectionHeader(
                     title = "Recently imported",
                     actionText = if (recentMedia.isNotEmpty()) "See all" else null,
@@ -485,7 +649,7 @@ fun HomeBentoScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 if (recentMedia.isEmpty()) {
                     AppSurface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(24.dp),
                         tone = AppSurfaceTone.SURFACE,
                         onClick = onImportClick,
                         modifier = Modifier
@@ -521,28 +685,108 @@ fun HomeBentoScreen(
                                     .border(1.dp, theme.hairline, CircleShape)
                                     .gridPeekGesture(
                                         item = media,
-                                        peekEnabled = settings.previewOnLongPress,
                                         selectionMode = false,
                                         peekState = peekState,
-                                        onTap = { onOpenMedia(media) },
-                                        onOpenViewer = { onOpenMedia(media) }
+                                        onTap = { onOpenMedia(media) }
                                     )
                             )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
             }
         }
 
-        // 6. Storage & Appearance row (120dp tall)
+        // 6. Protection + Storage row (120dp tall, 12dp gap) (§8)
         item {
+            Spacer(modifier = Modifier.height(16.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 720.dp)
                     .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Protection tile: shield icon, level name, 3-segment meter
+                val segmentsFilled = when {
+                    settings.encryptFilesAtRest && settings.pinEnabled -> 3
+                    settings.shieldStorageEnabled && settings.pinEnabled -> 2
+                    settings.shieldStorageEnabled || settings.pinEnabled -> 1
+                    else -> 0
+                }
+                val levelTitle = when {
+                    settings.encryptFilesAtRest -> "AES Shield"
+                    settings.shieldStorageEnabled -> "Shield Vault"
+                    settings.pinEnabled -> "PIN Guard"
+                    else -> "Unsealed"
+                }
+                val meterColor = when (segmentsFilled) {
+                    3 -> theme.success
+                    2 -> theme.accent
+                    1 -> UmbraColors.AmbientBlue
+                    else -> theme.textTertiary
+                }
+                AppSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    tone = AppSurfaceTone.SURFACE,
+                    onClick = onOpenSecurity,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(120.dp)
+                        .testTag("bento_protection_tile")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Protection",
+                                style = UmbraTextStyles.Caption,
+                                color = theme.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            PhIcon(
+                                resId = if (segmentsFilled >= 2) UmbraIcons.ShieldCheck else UmbraIcons.Shield,
+                                contentDescription = levelTitle,
+                                tint = meterColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = levelTitle,
+                                style = UmbraTextStyles.BodyLSemiBold,
+                                color = theme.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                repeat(3) { seg ->
+                                    val filled = seg < segmentsFilled
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (filled) meterColor else theme.surfaceRaised)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Storage tile: segmented bar showing vault size vs free space in Sora
                 AppSurface(
                     shape = RoundedCornerShape(24.dp),
                     tone = AppSurfaceTone.SURFACE,
@@ -558,11 +802,25 @@ fun HomeBentoScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Storage",
-                            style = UmbraTextStyles.Caption,
-                            color = theme.textSecondary
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Storage",
+                                style = UmbraTextStyles.Caption,
+                                color = theme.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            PhIcon(
+                                resId = UmbraIcons.HardDrives,
+                                contentDescription = null,
+                                tint = theme.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                         Column {
                             Text(
                                 text = "${FormatUtils.formatBytes(totalStorageBytes)} in vault",
@@ -571,22 +829,28 @@ fun HomeBentoScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             val totalPool = (totalStorageBytes + freeDeviceBytes).coerceAtLeast(1L)
-                            val ratio = (totalStorageBytes.toFloat() / totalPool.toFloat()).coerceIn(0.05f, 1f)
-                            Box(
+                            val vaultFraction = (totalStorageBytes.toFloat() / totalPool.toFloat()).coerceIn(0.06f, 0.94f)
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(CircleShape)
-                                    .background(theme.surfaceRaised)
+                                    .height(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(ratio)
+                                        .weight(vaultFraction)
                                         .height(6.dp)
                                         .clip(CircleShape)
                                         .background(theme.accent)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight((1f - vaultFraction).coerceAtLeast(0.06f))
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(theme.surfaceRaised)
                                 )
                             }
                             Spacer(modifier = Modifier.height(6.dp))
@@ -600,54 +864,16 @@ fun HomeBentoScreen(
                         }
                     }
                 }
-
-                AppSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    tone = AppSurfaceTone.SURFACE,
-                    onClick = onToggleTheme,
-                    modifier = Modifier
-                        .weight(0.85f)
-                        .height(120.dp)
-                        .testTag("bento_theme_tile")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            PhIcon(
-                                resId = if (theme.isDark) UmbraIcons.Moon else UmbraIcons.Sun,
-                                contentDescription = "Theme",
-                                tint = theme.textPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            UmbraSwitch(
-                                checked = theme.isDark,
-                                onCheckedChange = { onToggleTheme() }
-                            )
-                        }
-                        Text(
-                            text = if (theme.isDark) "Dark" else "Light",
-                            style = UmbraTextStyles.BodyLSemiBold,
-                            color = theme.textPrimary,
-                            maxLines = 1
-                        )
-                    }
-                }
             }
         }
 
         // 7. Quick actions: 3 equal tiles (84dp tall): Search, Clean up, Trash
         item {
+            Spacer(modifier = Modifier.height(16.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 720.dp)
                     .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -669,7 +895,7 @@ fun HomeBentoScreen(
                 )
                 QuickActionTile(
                     iconRes = UmbraIcons.TrashDuotone,
-                    label = if (trashCount > 0) "Trash ($trashCount)" else "Trash",
+                    label = if (trashCount > 0) "Trash (${FormatUtils.formatCount(trashCount)})" else "Trash",
                     modifier = Modifier
                         .weight(1f)
                         .testTag("bento_quick_trash"),
@@ -680,10 +906,11 @@ fun HomeBentoScreen(
 
         // 8. Primary CTA: full-width 56dp pill with pastel gradient
         item {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 720.dp)
                     .padding(horizontal = 20.dp)
                     .height(56.dp)
                     .clip(CircleShape)
@@ -699,7 +926,8 @@ fun HomeBentoScreen(
                     Text(
                         text = "Import media",
                         style = UmbraTextStyles.BodyLSemiBold,
-                        color = Color(0xFF0A0A0C)
+                        color = Color(0xFF0A0A0C),
+                        maxLines = 1
                     )
                     PhIcon(
                         resId = UmbraIcons.Plus,

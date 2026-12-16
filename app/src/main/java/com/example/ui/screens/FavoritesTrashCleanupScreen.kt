@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -40,17 +43,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.db.MediaItem
 import com.example.data.vault.CleanupReport
 import com.example.ui.components.AppCircleButton
@@ -59,20 +61,22 @@ import com.example.ui.components.AppSurfaceTone
 import com.example.ui.components.CollectionHeader
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FormatUtils
-import com.example.ui.components.GlassSurface
 import com.example.ui.components.GridPeekState
 import com.example.ui.components.LocalUmbraHaptics
 import com.example.ui.components.MediaThumbnailBox
 import com.example.ui.components.OverlayDialog
 import com.example.ui.components.PhIcon
-import com.example.ui.components.SquircleShape
+import com.example.ui.components.SelectionTopBar
+import com.example.ui.components.TrashSelectionDock
 import com.example.ui.components.UmbraGridPeekHost
 import com.example.ui.components.UmbraIcons
 import com.example.ui.components.gridPeekGesture
 import com.example.ui.components.rememberGridPeekState
+import com.example.ui.components.rememberSaveableSelectedIds
 import com.example.ui.components.umbraGridInteractive
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.UmbraColors
+import com.example.ui.theme.UmbraGridLayout
 import com.example.ui.theme.UmbraTextStyles
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -80,9 +84,10 @@ import com.example.ui.theme.UmbraTextStyles
 fun TrashScreen(
     trashedItems: List<MediaItem>,
     thumbVersion: Int = 0,
-    previewOnLongPress: Boolean = true,
     scrollToMediaId: Long? = null,
     scrollToNonce: Int = 0,
+    selectionResetNonce: Int = 0,
+    onSelectionModeChange: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     onRestore: (List<Long>) -> Unit,
     onDeleteForever: (List<MediaItem>) -> Unit,
@@ -96,11 +101,23 @@ fun TrashScreen(
     val orderedIds = remember(trashedItems) { trashedItems.map { it.id } }
     val itemsById = remember(trashedItems) { trashedItems.associateBy { it.id } }
 
-    var selectionMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var selectionMode by rememberSaveable { mutableStateOf(false) }
+    var selectedIds by rememberSaveableSelectedIds("trash_selected_ids")
     var showInfoBanner by remember { mutableStateOf(true) }
     var confirmEmpty by remember { mutableStateOf(false) }
     var confirmDeleteSelected by remember { mutableStateOf<List<MediaItem>?>(null) }
+
+    LaunchedEffect(selectionMode) {
+        onSelectionModeChange(selectionMode)
+    }
+
+    LaunchedEffect(selectionResetNonce) {
+        if (selectionResetNonce > 0) {
+            selectionMode = false
+            selectedIds = emptySet()
+            peekState.dismiss()
+        }
+    }
 
     LaunchedEffect(scrollToNonce) {
         if (scrollToNonce <= 0 || scrollToMediaId == null) return@LaunchedEffect
@@ -135,63 +152,34 @@ fun TrashScreen(
     }
 
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val gridBottomPad = if (selectionMode) 88.dp + navBottomInset else 24.dp + navBottomInset
-    val squircleDock = remember { SquircleShape(4.4f) }
-    val squircleIcon = remember { SquircleShape(4.2f) }
+    val gridBottomPad = if (selectionMode) 96.dp + navBottomInset else 64.dp + 12.dp + navBottomInset + 24.dp
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .displayCutoutPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            CollectionHeader(
-                title = if (selectionMode) "${selectedIds.size} selected" else "Trash",
-                subtitle = if (selectionMode) {
-                    "Tap or drag across items to select"
-                } else {
-                    "${FormatUtils.formatCount(trashedItems.size)} items · deleted forever after 30 days"
-                },
-                onBack = {
-                    if (selectionMode) {
+            if (selectionMode) {
+                val allSelected = trashedItems.isNotEmpty() && selectedIds.size >= trashedItems.size
+                SelectionTopBar(
+                    selectedCount = selectedIds.size,
+                    allSelected = allSelected,
+                    onClose = {
                         selectionMode = false
                         selectedIds = emptySet()
-                    } else {
-                        onBack()
+                    },
+                    onToggleSelectAll = {
+                        selectedIds = if (allSelected) emptySet() else orderedIds.toSet()
                     }
-                },
-                actions = {
-                    if (selectionMode) {
-                        AppSurface(
-                            shape = CircleShape,
-                            tone = AppSurfaceTone.RAISED,
-                            onClick = { selectedIds = trashedItems.map { it.id }.toSet() }
-                        ) {
-                            Text(
-                                text = "Select all",
-                                style = UmbraTextStyles.BodyM,
-                                color = theme.textPrimary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                            )
-                        }
-                        AppSurface(
-                            shape = CircleShape,
-                            colorOverride = theme.accent,
-                            borderColorOverride = theme.accent,
-                            onClick = {
-                                selectionMode = false
-                                selectedIds = emptySet()
-                            }
-                        ) {
-                            Text(
-                                text = "Done",
-                                style = UmbraTextStyles.BodyM,
-                                fontWeight = FontWeight.SemiBold,
-                                color = theme.onAccent,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                            )
-                        }
-                    } else {
+                )
+            } else {
+                CollectionHeader(
+                    title = "Trash",
+                    subtitle = "${FormatUtils.formatCount(trashedItems.size)} items · deleted forever after 30 days",
+                    onBack = onBack,
+                    actions = {
                         if (trashedItems.isNotEmpty()) {
                             AppCircleButton(
                                 iconRes = UmbraIcons.CheckCircle,
@@ -221,8 +209,8 @@ fun TrashScreen(
                             )
                         }
                     }
-                }
-            )
+                )
+            }
 
             if (trashedItems.isNotEmpty() && showInfoBanner) {
                 AppSurface(
@@ -268,171 +256,79 @@ fun TrashScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .navigationBarsPadding()
-                        .padding(bottom = 28.dp),
+                        .padding(bottom = 84.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     EmptyStateView(
                         iconRes = UmbraIcons.TrashSparkleDuotone,
+                        illustrationRes = R.drawable.ill_empty_trash,
                         title = UmbraTextStyles.serifWithItalic("Trash is ", "empty", "."),
                         subtitle = "Deleted photos and videos stay here for 30 days before they are removed permanently."
                     )
                 }
             } else {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(3),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = gridBottomPad),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .umbraGridInteractive(
-                            gridState = gridState,
-                            orderedIds = orderedIds,
-                            itemsById = itemsById,
-                            peekEnabled = previewOnLongPress,
-                            selectionMode = selectionMode,
-                            selectedIds = selectedIds,
-                            peekState = peekState,
-                            onTapItem = { item ->
-                                if (selectionMode) toggleSelect(item.id)
-                                else onOpenMedia(item, orderedIds)
-                            },
-                            onOpenViewer = { onOpenMedia(it, orderedIds) },
-                            onSelectionModeChange = { selectionMode = it },
-                            onSelectedIdsChange = { selectedIds = it }
-                        )
-                ) {
-                    items(trashedItems, key = { it.id }, contentType = { "trash_item" }) { item ->
-                        val daysLeft = FormatUtils.trashDaysRemaining(item.trashedAt)
-                        MediaThumbnailBox(
-                            item = item,
-                            cornerRadius = 16.dp,
-                            isSelected = item.id in selectedIds,
-                            selectionMode = selectionMode,
-                            daysLeftBadge = daysLeft,
-                            thumbVersion = thumbVersion,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val cols = UmbraGridLayout.adaptiveGridColumns(maxWidth.value.toInt())
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(cols),
+                        userScrollEnabled = peekState.activeItem == null,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = gridBottomPad),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .umbraGridInteractive(
+                                gridState = gridState,
+                                orderedIds = orderedIds,
+                                itemsById = itemsById,
+                                selectionMode = selectionMode,
+                                selectedIds = selectedIds,
+                                peekState = peekState,
+                                onTapItem = { item ->
+                                    if (selectionMode) toggleSelect(item.id)
+                                    else onOpenMedia(item, orderedIds)
+                                },
+                                onSelectionModeChange = { selectionMode = it },
+                                onSelectedIdsChange = { selectedIds = it }
+                            )
+                    ) {
+                        items(trashedItems, key = { it.id }, contentType = { "trash_item" }) { item ->
+                            val daysLeft = FormatUtils.trashDaysRemaining(item.trashedAt)
+                            MediaThumbnailBox(
+                                item = item,
+                                cornerRadius = 16.dp,
+                                isSelected = item.id in selectedIds,
+                                selectionMode = selectionMode,
+                                daysLeftBadge = daysLeft,
+                                thumbVersion = thumbVersion,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Bottom Trash selection dock matching viewer dock proportions
         if (selectionMode && selectedIds.isNotEmpty()) {
             val selectedItems = trashedItems.filter { it.id in selectedIds }
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GlassSurface(
-                    shape = squircleDock,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(64.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .padding(vertical = 8.dp)
-                                .clip(squircleIcon)
-                                .clickable {
-                                    onRestore(selectedIds.toList())
-                                    selectionMode = false
-                                    selectedIds = emptySet()
-                                }
-                                .semantics { contentDescription = "Restore selected" },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                PhIcon(
-                                    resId = UmbraIcons.ArrowCounterClockwise,
-                                    contentDescription = null,
-                                    tint = theme.textPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "Restore",
-                                    style = UmbraTextStyles.BodyM,
-                                    fontWeight = FontWeight.Medium,
-                                    color = theme.textPrimary
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .padding(vertical = 8.dp)
-                                .clip(squircleIcon)
-                                .clickable {
-                                    selectedIds = if (selectedIds.size == trashedItems.size) {
-                                        emptySet<Long>().also { selectionMode = false }
-                                    } else {
-                                        trashedItems.map { it.id }.toSet()
-                                    }
-                                }
-                                .semantics { contentDescription = "Select all" },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                PhIcon(
-                                    resId = UmbraIcons.CheckCircle,
-                                    contentDescription = null,
-                                    tint = theme.textPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = if (selectedIds.size == trashedItems.size) "Clear" else "Select all",
-                                    style = UmbraTextStyles.BodyM,
-                                    fontWeight = FontWeight.Medium,
-                                    color = theme.textPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(squircleIcon)
-                        .background(UmbraColors.Destructive)
-                        .clickable { confirmDeleteSelected = selectedItems }
-                        .semantics { contentDescription = "Delete forever" },
-                    contentAlignment = Alignment.Center
-                ) {
-                    PhIcon(
-                        resId = UmbraIcons.Trash,
-                        contentDescription = "Delete forever",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
+            val allSelected = selectedIds.size >= trashedItems.size && trashedItems.isNotEmpty()
+            TrashSelectionDock(
+                selectedCount = selectedIds.size,
+                allSelected = allSelected,
+                onRestore = {
+                    onRestore(selectedIds.toList())
+                    selectionMode = false
+                    selectedIds = emptySet()
+                },
+                onToggleSelectAll = {
+                    selectedIds = if (allSelected) emptySet() else orderedIds.toSet()
+                },
+                onDeleteForever = { confirmDeleteSelected = selectedItems },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 
@@ -520,7 +416,6 @@ fun CleanupScreen(
     report: CleanupReport?,
     isScanning: Boolean,
     thumbVersion: Int = 0,
-    previewOnLongPress: Boolean = true,
     onRunScan: () -> Unit,
     onBack: () -> Unit,
     onTrashItems: (List<Long>) -> Unit,
@@ -529,6 +424,8 @@ fun CleanupScreen(
     BackHandler { onBack() }
     val theme = LocalUmbraTheme.current
     val peekState = rememberGridPeekState()
+    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomClearance = 64.dp + 12.dp + navBottomInset + 24.dp
 
     LaunchedEffect(Unit) {
         onRunScan()
@@ -538,7 +435,7 @@ fun CleanupScreen(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .displayCutoutPadding()
     ) {
         val cleanupSubtitle = when {
             isScanning || report == null -> "Scanning hashes, sharpness & large files"
@@ -574,7 +471,12 @@ fun CleanupScreen(
         Spacer(modifier = Modifier.height(6.dp))
 
         if (isScanning || report == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = bottomClearance),
+                contentAlignment = Alignment.Center
+            ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -594,7 +496,12 @@ fun CleanupScreen(
                 report.largeVideos.isEmpty()
 
             if (allClean) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = bottomClearance),
+                    contentAlignment = Alignment.Center
+                ) {
                     EmptyStateView(
                         iconRes = UmbraIcons.SparkleDuotone,
                         title = UmbraTextStyles.serifWithItalic("Vault is ", "tidy", "."),
@@ -603,8 +510,10 @@ fun CleanupScreen(
                 }
             } else {
                 LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp)
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = bottomClearance)
                 ) {
                     item {
                         CleanupGroupCard(
@@ -612,7 +521,6 @@ fun CleanupScreen(
                             subtitle = "${report.exactDuplicateGroups.size} group(s) found",
                             groups = report.exactDuplicateGroups,
                             thumbVersion = thumbVersion,
-                            previewOnLongPress = previewOnLongPress,
                             peekState = peekState,
                             onKeepBest = { group ->
                                 val best = group.maxByOrNull { it.size }
@@ -629,7 +537,6 @@ fun CleanupScreen(
                             subtitle = "${report.nearDuplicateGroups.size} similar group(s)",
                             groups = report.nearDuplicateGroups,
                             thumbVersion = thumbVersion,
-                            previewOnLongPress = previewOnLongPress,
                             peekState = peekState,
                             onKeepBest = { group ->
                                 val best = group.maxByOrNull { it.blurScore * it.size }
@@ -645,7 +552,7 @@ fun CleanupScreen(
                             AppSurface(
                                 shape = RoundedCornerShape(24.dp),
                                 tone = AppSurfaceTone.SURFACE,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(16.dp),
@@ -695,11 +602,9 @@ fun CleanupScreen(
                                                     .size(84.dp)
                                                     .gridPeekGesture(
                                                         item = m,
-                                                        peekEnabled = previewOnLongPress,
                                                         selectionMode = false,
                                                         peekState = peekState,
-                                                        onTap = { onOpenMedia(m, blurryIds) },
-                                                        onOpenViewer = { onOpenMedia(it, blurryIds) }
+                                                        onTap = { onOpenMedia(m, blurryIds) }
                                                     )
                                             )
                                         }
@@ -714,7 +619,7 @@ fun CleanupScreen(
                             AppSurface(
                                 shape = RoundedCornerShape(24.dp),
                                 tone = AppSurfaceTone.SURFACE,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(16.dp),
@@ -769,7 +674,6 @@ private fun CleanupGroupCard(
     subtitle: String,
     groups: List<List<MediaItem>>,
     thumbVersion: Int,
-    previewOnLongPress: Boolean,
     peekState: GridPeekState,
     onKeepBest: (List<MediaItem>) -> Unit,
     onOpenMedia: (MediaItem, List<Long>) -> Unit
@@ -778,7 +682,7 @@ private fun CleanupGroupCard(
     AppSurface(
         shape = RoundedCornerShape(24.dp),
         tone = AppSurfaceTone.SURFACE,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -806,11 +710,9 @@ private fun CleanupGroupCard(
                                         .size(82.dp)
                                         .gridPeekGesture(
                                             item = m,
-                                            peekEnabled = previewOnLongPress,
                                             selectionMode = false,
                                             peekState = peekState,
-                                            onTap = { onOpenMedia(m, grpIds) },
-                                            onOpenViewer = { onOpenMedia(it, grpIds) }
+                                            onTap = { onOpenMedia(m, grpIds) }
                                         )
                                 )
                             }

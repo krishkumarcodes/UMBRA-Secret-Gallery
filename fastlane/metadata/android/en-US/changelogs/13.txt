@@ -1,0 +1,6 @@
+UMBRA v0.9.0 (build13):
+- Frozen immutable viewer snapshot with key(mediaId) pages and deterministic SQL/Kotlin tie-breakers (eliminates photo shuffling)
+- Rebuilt Half/Full Overview panel with 1:1 finger swipe-up, quick Favorite/Tag/Delete actions & date-grouped 4-column jump grid (dial slider removed)
+- Unified TabNavigationController: tapping any bottom tab clears overlays/selection & lands cleanly on the tab root (120ms crossfade, no tab swipe)
+- Cohesive Hold-to-Peek (280ms) + Hold-and-Drag (>14dp) multi-select with zero storage, media, camera, or internet permissions
+- Real ViewModel accent/case-insensitive AND/OR Search & Filters + full light/dark UI contrast upgrade

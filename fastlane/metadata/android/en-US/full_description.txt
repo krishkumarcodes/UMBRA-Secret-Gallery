@@ -1,17 +1,18 @@
 UMBRA is a 100% offline, open-source private media vault and gallery for Android built with Kotlin and Jetpack Compose.
 
 Privacy and Offline Lock-down:
-- Zero network permissions (INTERNET and ACCESS_NETWORK_STATE explicitly removed).
-- Private app-scoped storage (filesDir/vault/) excluded from media scanners and backups.
-- Optional chunked AES-256-GCM encryption backed by Android Keystore.
-- Scrambled 0-9 PIN dial keypad with PBKDF2 hashing and exponential lockout.
+- Zero network, storage, media, or camera permissions (INTERNET, ACCESS_NETWORK_STATE, CAMERA, and READ_MEDIA_*/READ_EXTERNAL_STORAGE explicitly removed and verified at build time).
+- Shield Storage (default ON): opaque 32-hex filenames inside two-level sharded no-backup directories with fast streaming header scrambling and zero extra RAM.
+- Optional chunked AES-256-GCM file encryption backed by Android Keystore and best-effort Secure delete header overwrite.
+- Scrambled 0-9 PIN dial keypad with PBKDF2 hashing, exponential lockout, and dedicated geometric lock pattern.
 - Launcher Disguise Mode (Calculator or Notes aliases) and toggleable FLAG_SECURE screenshot guard.
-- Encrypted .umbra backup export and restore.
+- Encrypted .umbra v2 backup export and restore with SHA-256 integrity checks.
 
 Gallery, Viewer and Media Tools:
-- Bento Home dashboard with storage breakdown, long-press grid peek previews, and smart collections.
-- Smooth Paging 3 Timeline, Grid, Masonry, and Card layouts with four-tier WebP thumbnail caching.
-- Full-collection HorizontalPager viewer with centroid pinch-zoom (1x-8x), tiled decoding for huge images, Rotate view, Fit/Fill toggle, precision Dial slider, and pull-up Quick panel with nearby grid.
+- Bento Home dashboard with storage breakdown, cohesive Hold-to-Peek (280ms) + Hold-and-Drag (>14dp) multi-select, and smart collections.
+- Smooth Paging 3 Timeline, Grid, Masonry, and Card layouts with four-tier 92% WebP thumbnail caching and deterministic tie-breaker sorting.
+- Frozen-snapshot HorizontalPager viewer with centroid pinch-zoom (1x-8x), tiled decoding for huge images, Rotate view, Fit/Fill toggle, and 1:1 swipe-up Half/Full Overview panel with quick actions & date-grouped jump grid.
+- ViewModel-backed diacritic/case-insensitive AND/OR Search with category tiles, quick chips, and date/size/duration/tag/album filters.
 - Two-photo Compare mode featuring Side-by-side and Reveal slider layouts with linked zoom and metadata chips.
 - Single shared Media3 ExoPlayer with +/-10s double-tap skip, swipe brightness/volume gestures, sidecar subtitles, and PiP.
 - Built-in off-thread Photo Editor, Slideshow mode, and full EXIF/video metadata sheet with one-tap GPS removal.

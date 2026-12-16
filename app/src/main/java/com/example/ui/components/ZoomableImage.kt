@@ -1,10 +1,6 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapRegionDecoder
-import android.graphics.Matrix
-import android.graphics.Rect as AndroidRect
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -37,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
@@ -49,7 +46,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.exifinterface.media.ExifInterface
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
@@ -57,7 +53,9 @@ import coil.size.Precision
 import coil.size.Size as CoilSize
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
-import com.example.data.security.CryptoManager
+import com.example.data.vault.ActiveBitmapPool
+import com.example.data.vault.OriginalImageDecoder
+import com.example.data.vault.OriginalImageSession
 import com.example.data.vault.VaultMediaKey
 import com.example.data.vault.VaultStorageManager
 import com.example.data.vault.VaultThumbKey
@@ -67,9 +65,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -111,7 +109,14 @@ private enum class ZoomGestureAxis {
     VERT_PANEL
 }
 
-private data class DecodedTileRegion(
+private data class GridTileKey(
+    val col: Int,
+    val row: Int,
+    val sampleSize: Int
+)
+
+private data class DecodedGridTile(
+    val key: GridTileKey,
     val bitmap: Bitmap,
     val u0: Float,
     val v0: Float,
@@ -141,7 +146,12 @@ fun ZoomableImage(
     onPagerDragEnd: (Float) -> Unit = {},
     onVerticalDismissDrag: (Float) -> Unit = {},
     onVerticalDismissEnd: (Float, Float) -> Unit = { _, _ -> },
+    onVerticalPanelDragStart: () -> Unit = {},
+    onVerticalPanelDrag: (Float) -> Unit = {},
+    onVerticalPanelDragEnd: (Float, Float) -> Unit = { _, _ -> },
     onVerticalPanelSwipeUp: () -> Unit = {},
+    topGuardPx: Float = 0f,
+    bottomChromeGuardPx: Float = 0f,
     modifier: Modifier = Modifier,
     customContent: (@Composable (Modifier) -> Unit)? = null
 ) {
@@ -157,9 +167,11 @@ fun ZoomableImage(
     val currentOnPagerEnd by rememberUpdatedState(onPagerDragEnd)
     val currentOnDismissDrag by rememberUpdatedState(onVerticalDismissDrag)
     val currentOnDismissEnd by rememberUpdatedState(onVerticalDismissEnd)
+    val currentOnPanelDragStart by rememberUpdatedState(onVerticalPanelDragStart)
+    val currentOnPanelDrag by rememberUpdatedState(onVerticalPanelDrag)
+    val currentOnPanelDragEnd by rememberUpdatedState(onVerticalPanelDragEnd)
     val currentOnPanelSwipeUp by rememberUpdatedState(onVerticalPanelSwipeUp)
     val currentIsFill by rememberUpdatedState(isFillMode)
-    val currentRotDeg by rememberUpdatedState(viewRotationDeg)
     val currentEdgeHandoff by rememberUpdatedState(edgeHandoffEnabled)
     val currentVerticalEnabled by rememberUpdatedState(verticalGesturesEnabled)
 
@@ -169,7 +181,7 @@ fun ZoomableImage(
         label = "view_rotation"
     )
 
-    // Progressive sharpness: 35ms settle or scale > 1.25x loads native original resolution immediately
+    // Progressive sharpness: ~45ms settle (under 100ms total) or zoom > 1.2x swaps Stage 2 original screen-fit
     var settledReady by remember(item.id) { mutableStateOf(!deferFullResUntilSettledOrZoomed) }
     LaunchedEffect(item.id, isSettled, deferFullResUntilSettledOrZoomed) {
         if (!deferFullResUntilSettledOrZoomed) {
@@ -177,96 +189,30 @@ fun ZoomableImage(
             return@LaunchedEffect
         }
         if (isSettled) {
-            delay(35L)
+            delay(45L)
             settledReady = true
         } else {
             settledReady = false
         }
     }
-    val loadFullRes = !deferFullResUntilSettledOrZoomed || settledReady || state.scale > 1.25f
-
-    // Oversized image tiled decoding support (>4096px non-GIF images)
-    val isOversizedStaticImage = remember(item.id, item.width, item.height, item.extension, item.type) {
-        item.type == MediaType.IMAGE &&
-            !item.extension.equals("gif", ignoreCase = true) &&
-            !item.extension.equals("svg", ignoreCase = true) &&
-            (item.width > 4096 || item.height > 4096)
+    val loadStage2 = !deferFullResUntilSettledOrZoomed || settledReady || state.scale > 1.2f
+    val isAnimatedOrVector = remember(item.id, item.extension, item.mime) {
+        OriginalImageDecoder.isAnimatedOrVector(item)
     }
 
-    var largeBaseBitmap by remember(item.id, thumbVersion) { mutableStateOf<Bitmap?>(null) }
-    var largeTile by remember(item.id, thumbVersion) { mutableStateOf<DecodedTileRegion?>(null) }
-    var regionDecoderHolder by remember(item.id, thumbVersion) {
-        mutableStateOf<Triple<BitmapRegionDecoder, Int, Int>?>(null)
-    }
-    var regionExifOrientation by remember(item.id) { mutableStateOf(ExifInterface.ORIENTATION_NORMAL) }
-    var tempDecodedFile by remember(item.id) { mutableStateOf<File?>(null) }
+    var stage2Entry by remember(item.id, thumbVersion) { mutableStateOf<ActiveBitmapPool.PooledBitmap?>(null) }
+    var regionSession by remember(item.id, thumbVersion) { mutableStateOf<OriginalImageSession?>(null) }
+    var activeTiles by remember(item.id, thumbVersion) { mutableStateOf<Map<GridTileKey, DecodedGridTile>>(emptyMap()) }
+    var stage3Logged by remember(item.id, thumbVersion) { mutableStateOf(false) }
 
-    DisposableEffect(item.id) {
+    DisposableEffect(item.id, thumbVersion) {
         onDispose {
-            regionDecoderHolder?.first?.recycle()
-            regionDecoderHolder = null
-            largeBaseBitmap?.recycle()
-            largeBaseBitmap = null
-            largeTile?.bitmap?.recycle()
-            largeTile = null
-            tempDecodedFile?.delete()
-            tempDecodedFile = null
-        }
-    }
-
-    LaunchedEffect(item.id, loadFullRes, isOversizedStaticImage, thumbVersion) {
-        if (!isOversizedStaticImage || !loadFullRes || storage == null) return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            val source = storage.mediaFileFor(item)
-            if (!source.exists()) return@withContext
-            val plainFile = if (item.encrypted) {
-                File(context.cacheDir, "zoom_dec_${item.uuid}").also { tmp ->
-                    if (!tmp.exists() || tmp.length() == 0L) {
-                        CryptoManager.decryptFileToTempFile(source, tmp)
-                    }
-                    tempDecodedFile = tmp
-                }
-            } else {
-                source
-            }
-            val exifOrient = runCatching {
-                ExifInterface(plainFile.absolutePath)
-                    .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-            regionExifOrientation = exifOrient
-
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(plainFile.absolutePath, opts)
-            val rawW = opts.outWidth
-            val rawH = opts.outHeight
-            if (rawW <= 0 || rawH <= 0) return@withContext
-
-            // Base sampled bitmap <= 3072px in full 32-bit ARGB_8888
-            var sample = 1
-            while ((rawW / sample) > 3072 || (rawH / sample) > 3072) {
-                sample *= 2
-            }
-            val baseOpts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val rawBase = BitmapFactory.decodeFile(plainFile.absolutePath, baseOpts)
-            val rotatedBase = rawBase?.let { rotateBitmapByExif(it, exifOrient) }
-            val decoder = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    BitmapRegionDecoder.newInstance(plainFile.absolutePath)
-                } else {
-                    @Suppress("DEPRECATION")
-                    BitmapRegionDecoder.newInstance(plainFile.absolutePath, false)
-                }
-            }.getOrNull()
-
-            withContext(Dispatchers.Main) {
-                largeBaseBitmap = rotatedBase
-                if (decoder != null) {
-                    regionDecoderHolder = Triple(decoder, rawW, rawH)
-                }
-            }
+            activeTiles.values.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+            activeTiles = emptyMap()
+            regionSession?.close()
+            regionSession = null
+            ActiveBitmapPool.release(stage2Entry)
+            stage2Entry = null
         }
     }
 
@@ -283,22 +229,25 @@ fun ZoomableImage(
     ) {
         val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val boxWInt = boxW.roundToInt().coerceAtLeast(64)
+        val boxHInt = boxH.roundToInt().coerceAtLeast(64)
 
-        val rawImgW = (if (item.width > 0) item.width else 1080).toFloat()
-        val rawImgH = (if (item.height > 0) item.height else 1440).toFloat()
+        val nativeW = (stage2Entry?.orientedWidth ?: item.width).takeIf { it > 0 } ?: 1080
+        val nativeH = (stage2Entry?.orientedHeight ?: item.height).takeIf { it > 0 } ?: 1440
+        val rawImgW = nativeW.toFloat()
+        val rawImgH = nativeH.toFloat()
+
         val quarterTurns = ((viewRotationDeg % 360) + 360) % 360
         val rotatedSideSwap = quarterTurns == 90 || quarterTurns == 270
         val dispW = if (rotatedSideSwap) rawImgH else rawImgW
         val dispH = if (rotatedSideSwap) rawImgW else rawImgH
 
-        // When rotating by 90/270 in Fit container, base Fit image width/height shrinks/expands inside box
         val fitScaleUnrotated = min(boxW / rawImgW, boxH / rawImgH)
         val baseUnrotW = rawImgW * fitScaleUnrotated
         val baseUnrotH = rawImgH * fitScaleUnrotated
         val fitScaleRotated = min(boxW / dispW, boxH / dispH)
         val renderedW = dispW * fitScaleRotated
         val renderedH = dispH * fitScaleRotated
-        // Relative scale factor if ContentScale.Fit laid out unrotated dimensions inside box
         val rotationCompScale = if (rotatedSideSwap) {
             min(boxW / baseUnrotH, boxH / baseUnrotW).coerceAtLeast(0.4f)
         } else 1f
@@ -310,6 +259,184 @@ fun ZoomableImage(
         LaunchedEffect(effectiveMinScale, effectiveMaxScale) {
             state.minScale = effectiveMinScale
             state.maxScale = effectiveMaxScale
+        }
+
+        // Stage 2: Exact target-size original decode off the main thread
+        LaunchedEffect(item.id, loadStage2, isAnimatedOrVector, thumbVersion, boxWInt, boxHInt) {
+            if (customContent != null || !loadStage2 || isAnimatedOrVector || item.type != MediaType.IMAGE || storage == null) {
+                return@LaunchedEffect
+            }
+            val decoded = OriginalImageDecoder.decodeStage2ScreenFit(
+                context = context,
+                storage = storage,
+                item = item,
+                thumbVersion = thumbVersion,
+                targetBoxWidthPx = boxWInt,
+                targetBoxHeightPx = boxHInt,
+                allowHardware = true,
+                surface = "Viewer"
+            )
+            if (decoded != null) {
+                val previous = stage2Entry
+                stage2Entry = decoded
+                if (previous != null && previous !== decoded) {
+                    ActiveBitmapPool.release(previous)
+                }
+            }
+        }
+
+        // Stage 3: Open tiled BitmapRegionDecoder when native image resolution exceeds Stage 2 screen-fit
+        val needsDetailTiles = remember(stage2Entry, item.id, item.width, item.height, boxWInt, boxHInt, isAnimatedOrVector) {
+            if (isAnimatedOrVector || item.type != MediaType.IMAGE) return@remember false
+            val s2 = stage2Entry
+            if (s2 != null) {
+                s2.orientedWidth > s2.bitmap.width + 8 || s2.orientedHeight > s2.bitmap.height + 8
+            } else {
+                item.width > boxWInt || item.height > boxHInt
+            }
+        }
+
+        LaunchedEffect(
+            item.id,
+            thumbVersion,
+            state.scale > 1.2f,
+            needsDetailTiles,
+            loadStage2
+        ) {
+            if (customContent != null || storage == null || !needsDetailTiles || !loadStage2) {
+                return@LaunchedEffect
+            }
+            if (state.scale <= 1.2f) {
+                if (activeTiles.isNotEmpty()) {
+                    activeTiles.values.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                    activeTiles = emptyMap()
+                }
+                return@LaunchedEffect
+            }
+            if (regionSession == null) {
+                regionSession = OriginalImageDecoder.openRegionSession(context, storage, item)
+            }
+        }
+
+        // Update visible Stage 3 grid tiles (512–1024px) during zoom/pan
+        val session = regionSession
+        LaunchedEffect(
+            session,
+            state.scale,
+            state.offsetX,
+            state.offsetY,
+            state.isInteracting,
+            quarterTurns,
+            rotationCompScale
+        ) {
+            if (session == null || state.scale <= 1.2f) {
+                if (activeTiles.isNotEmpty()) {
+                    activeTiles.values.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                    activeTiles = emptyMap()
+                }
+                return@LaunchedEffect
+            }
+
+            if (state.isInteracting) {
+                delay(32L)
+            } else {
+                delay(16L)
+            }
+
+            val effScale = (state.scale * rotationCompScale).coerceAtLeast(0.1f)
+            val offX = state.offsetX
+            val offY = state.offsetY
+
+            val screenCorners = listOf(
+                Offset(-boxW / 2f, -boxH / 2f),
+                Offset(boxW / 2f, -boxH / 2f),
+                Offset(-boxW / 2f, boxH / 2f),
+                Offset(boxW / 2f, boxH / 2f)
+            )
+            var minU = 1f
+            var minV = 1f
+            var maxU = 0f
+            var maxV = 0f
+            screenCorners.forEach { corner ->
+                val px = (corner.x - offX) / effScale
+                val py = (corner.y - offY) / effScale
+                val (lx, ly) = rotatePointInverse(px, py, quarterTurns)
+                val u = (lx / baseUnrotW + 0.5f).coerceIn(0f, 1f)
+                val v = (ly / baseUnrotH + 0.5f).coerceIn(0f, 1f)
+                minU = min(minU, u)
+                minV = min(minV, v)
+                maxU = max(maxU, u)
+                maxV = max(maxV, v)
+            }
+            if (maxU - minU < 0.005f || maxV - minV < 0.005f) return@LaunchedEffect
+
+            val tilePx = 768f
+            val cols = ceil(session.orientedWidth / tilePx).toInt().coerceAtLeast(1)
+            val rows = ceil(session.orientedHeight / tilePx).toInt().coerceAtLeast(1)
+
+            val c0 = floor(minU * cols).toInt().coerceIn(0, cols - 1)
+            val c1 = floor((maxU - 1e-4f).coerceAtLeast(minU) * cols).toInt().coerceIn(c0, cols - 1)
+            val r0 = floor(minV * rows).toInt().coerceIn(0, rows - 1)
+            val r1 = floor((maxV - 1e-4f).coerceAtLeast(minV) * rows).toInt().coerceIn(r0, rows - 1)
+
+            val visibleTilesCount = (c1 - c0 + 1) * (r1 - r0 + 1)
+            var sampleSize = 1
+            if (visibleTilesCount > 12) {
+                val visibleNativeSpan = max(
+                    (maxU - minU) * session.orientedWidth,
+                    (maxV - minV) * session.orientedHeight
+                )
+                val maxScreenPx = max(boxW, boxH)
+                while ((visibleNativeSpan / (sampleSize * 2)) >= maxScreenPx * 1.5f) {
+                    sampleSize *= 2
+                }
+            }
+
+            val neededKeys = LinkedHashSet<GridTileKey>()
+            for (r in r0..r1) {
+                for (c in c0..c1) {
+                    neededKeys.add(GridTileKey(c, r, sampleSize))
+                }
+            }
+
+            // Release off-screen / wrong-LOD tiles immediately
+            val nextMap = LinkedHashMap<GridTileKey, DecodedGridTile>()
+            activeTiles.forEach { (k, v) ->
+                if (k in neededKeys && !v.bitmap.isRecycled) {
+                    nextMap[k] = v
+                } else if (!v.bitmap.isRecycled) {
+                    v.bitmap.recycle()
+                }
+            }
+
+            val missingKeys = neededKeys.filter { it !in nextMap }
+            if (missingKeys.isNotEmpty()) {
+                val decodedList = withContext(Dispatchers.IO) {
+                    missingKeys.mapNotNull { key ->
+                        val u0 = key.col.toFloat() / cols
+                        val u1 = ((key.col + 1).toFloat() / cols).coerceAtMost(1f)
+                        val v0 = key.row.toFloat() / rows
+                        val v1 = ((key.row + 1).toFloat() / rows).coerceAtMost(1f)
+                        val bmp = session.decodeRegionTile(u0, v0, u1, v1, key.sampleSize)
+                        if (bmp != null) {
+                            DecodedGridTile(key, bmp, u0, v0, u1, v1)
+                        } else null
+                    }
+                }
+                decodedList.forEach { tile ->
+                    nextMap[tile.key] = tile
+                }
+                if (decodedList.isNotEmpty() && !stage3Logged) {
+                    stage3Logged = true
+                    OriginalImageDecoder.debugLogStage(
+                        3,
+                        item,
+                        "Viewer",
+                        "tiles=${decodedList.size} grid=${cols}x${rows} sample=$sampleSize scale=${"%.2f".format(state.scale)}"
+                    )
+                }
+            }
+            activeTiles = nextMap
         }
 
         // Smooth transition when toggling Fit / Fill from menu or viewer controls
@@ -360,80 +487,6 @@ fun ZoomableImage(
                 softOverscroll(rawY, my, overscroll)
             }
             return cx to cy
-        }
-
-        // Decode visible high-res tile when zoomed into >4096px image
-        val decoderTriple = regionDecoderHolder
-        LaunchedEffect(
-            decoderTriple,
-            state.scale,
-            state.offsetX,
-            state.offsetY,
-            state.isInteracting,
-            quarterTurns
-        ) {
-            if (decoderTriple == null || state.scale <= 1.35f) {
-                if (largeTile != null) {
-                    largeTile?.bitmap?.recycle()
-                    largeTile = null
-                }
-                return@LaunchedEffect
-            }
-            delay(55L)
-            val (decoder, rawW, rawH) = decoderTriple
-            val s = state.scale
-            val offX = state.offsetX
-            val offY = state.offsetY
-            // Map 4 corners of screen [-boxW/2..boxW/2, -boxH/2..boxH/2] back to displayed [0..1] UV
-            val screenCorners = listOf(
-                Offset(-boxW / 2f, -boxH / 2f),
-                Offset(boxW / 2f, -boxH / 2f),
-                Offset(-boxW / 2f, boxH / 2f),
-                Offset(boxW / 2f, boxH / 2f)
-            )
-            var minU = 1f
-            var minV = 1f
-            var maxU = 0f
-            var maxV = 0f
-            screenCorners.forEach { corner ->
-                val px = (corner.x - offX) / s
-                val py = (corner.y - offY) / s
-                val (ux, uy) = rotatePointInverse(px, py, quarterTurns)
-                val u = (ux / renderedW + 0.5f).coerceIn(0f, 1f)
-                val v = (uy / renderedH + 0.5f).coerceIn(0f, 1f)
-                minU = min(minU, u)
-                minV = min(minV, v)
-                maxU = max(maxU, u)
-                maxV = max(maxV, v)
-            }
-            // Add slight 8% margin so tiny pans remain crisp
-            val padU = (maxU - minU) * 0.08f
-            val padV = (maxV - minV) * 0.08f
-            val u0 = (minU - padU).coerceIn(0f, 1f)
-            val v0 = (minV - padV).coerceIn(0f, 1f)
-            val u1 = (maxU + padU).coerceIn(0f, 1f)
-            val v1 = (maxV + padV).coerceIn(0f, 1f)
-            if (u1 - u0 < 0.01f || v1 - v0 < 0.01f) return@LaunchedEffect
-
-            val tileBmp = withContext(Dispatchers.IO) {
-                val rawRect = mapDisplayedUvToRawRect(u0, v0, u1, v1, rawW, rawH, regionExifOrientation)
-                if (rawRect.width() <= 2 || rawRect.height() <= 2) return@withContext null
-                var sample = 1
-                while ((rawRect.width() / sample) > 2560 || (rawRect.height() / sample) > 2560) {
-                    sample *= 2
-                }
-                val decOpts = BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-                val rawCrop = runCatching { decoder.decodeRegion(rawRect, decOpts) }.getOrNull()
-                    ?: return@withContext null
-                rotateBitmapByExif(rawCrop, regionExifOrientation)
-            }
-            if (tileBmp != null) {
-                largeTile?.bitmap?.recycle()
-                largeTile = DecodedTileRegion(tileBmp, u0, v0, u1, v1)
-            }
         }
 
         fun animateDoubleTapAt(tapPos: Offset) {
@@ -512,16 +565,14 @@ fun ZoomableImage(
             }
         }
 
-        val slopPx = with(density) { 12.dp.toPx() }
+        val slopPx = with(density) { 8.dp.toPx() }
         val overscrollPx = with(density) { 40.dp.toPx() }
-        val bottomGuardPx = with(density) { 24.dp.toPx() }
-        val panelTriggerPx = with(density) { 80.dp.toPx() }
-        val panelVelocityPx = with(density) { 450.dp.toPx() }
+        val bottomGuardPx = max(with(density) { 24.dp.toPx() }, bottomChromeGuardPx)
 
-        val gestureModifier = Modifier.pointerInput(item.id, maxZoomLimit, enableTapAndDoubleTap, currentVerticalEnabled) {
+        val gestureModifier = Modifier.pointerInput(item.id, maxZoomLimit, enableTapAndDoubleTap, currentVerticalEnabled, topGuardPx, bottomGuardPx) {
             awaitEachGesture {
                 val firstDown = awaitFirstDown(requireUnconsumed = false)
-                if (firstDown.position.y > size.height - bottomGuardPx) {
+                if (firstDown.position.y < topGuardPx || firstDown.position.y > size.height - bottomGuardPx) {
                     return@awaitEachGesture
                 }
                 cancelActiveAnim()
@@ -534,15 +585,12 @@ fun ZoomableImage(
                 var movedPastSlop = false
                 var cumulativeDx = 0f
                 var cumulativeDy = 0f
-                var lastSinglePos = firstDown.position
                 var wasEverMultiTouch = false
-                var panelTriggered = false
 
                 while (true) {
                     val event = awaitPointerEvent()
                     val pressed = event.changes.filter { it.pressed }
                     if (pressed.isEmpty()) {
-                        // All fingers lifted
                         val lastUp = event.changes.firstOrNull()
                         val vel = tracker.calculateVelocity()
                         when (axis) {
@@ -550,20 +598,17 @@ fun ZoomableImage(
                                 launchSpringBackAndFling(vel.x, vel.y, wasPan = axis == ZoomGestureAxis.PAN)
                             }
                             ZoomGestureAxis.HORIZ_PAGER -> {
-                                currentOnPagerEnd(vel.x)
+                                // Yielded to native HorizontalPager when at 1x; only notify if edge handoff started
+                                if (state.isZoomed) currentOnPagerEnd(vel.x)
                             }
                             ZoomGestureAxis.VERT_DISMISS -> {
                                 currentOnDismissEnd(cumulativeDy.coerceAtLeast(0f), vel.y)
                             }
                             ZoomGestureAxis.VERT_PANEL -> {
-                                if (!panelTriggered && (-cumulativeDy > panelTriggerPx || vel.y < -panelVelocityPx)) {
-                                    panelTriggered = true
-                                    currentOnPanelSwipeUp()
-                                }
+                                currentOnPanelDragEnd((-cumulativeDy).coerceAtLeast(0f), vel.y)
                             }
                             null -> {
                                 if (!movedPastSlop && !wasEverMultiTouch && enableTapAndDoubleTap && lastUp != null) {
-                                    // Tap-vs-double-tap timing window
                                     val tapPos = lastUp.position
                                     val secondDown = try {
                                         withTimeout(viewConfiguration.doubleTapTimeoutMillis) {
@@ -620,23 +665,18 @@ fun ZoomableImage(
                             state.offsetY = clampedY
                         }
                         pressed.forEach { it.consume() }
-                        lastSinglePos = pressed.first().position
                         continue
                     }
 
-                    // Single finger
                     val change = pressed.first()
                     tracker.addPosition(change.uptimeMillis, change.position)
                     val delta = if (wasEverMultiTouch && axis == ZoomGestureAxis.PINCH) {
-                        // Transition smoothly from 2 fingers -> 1 finger pan without jump
                         axis = if (state.scale > state.minScale + 0.015f) ZoomGestureAxis.PAN else null
                         wasEverMultiTouch = false
-                        lastSinglePos = change.position
                         Offset.Zero
                     } else {
                         change.positionChange()
                     }
-                    lastSinglePos = change.position
                     cumulativeDx += delta.x
                     cumulativeDy += delta.y
 
@@ -659,25 +699,41 @@ fun ZoomableImage(
                                     ZoomGestureAxis.PAN
                                 }
                             } else {
-                                if (currentVerticalEnabled && abs(cumulativeDy) > abs(cumulativeDx) * 1.2f) {
-                                    if (cumulativeDy > 0f) ZoomGestureAxis.VERT_DISMISS else ZoomGestureAxis.VERT_PANEL
+                                // Strictly require |dy| > |dx| * 1.5 for vertical axis lock (§4.2); never mix axes
+                                if (currentVerticalEnabled && abs(cumulativeDy) > abs(cumulativeDx) * 1.5f) {
+                                    if (cumulativeDy > 0f) {
+                                        ZoomGestureAxis.VERT_DISMISS
+                                    } else {
+                                        currentOnPanelDragStart()
+                                        ZoomGestureAxis.VERT_PANEL
+                                    }
                                 } else {
-                                    currentOnPagerStart()
+                                    // Yield immediately to HorizontalPager at 1x zoom
                                     ZoomGestureAxis.HORIZ_PAGER
+                                    break
                                 }
                             }
-                            // Apply initial slop delta smoothly
                             when (axis) {
-                                ZoomGestureAxis.HORIZ_PAGER -> currentOnPagerDrag(cumulativeDx)
-                                ZoomGestureAxis.VERT_DISMISS -> currentOnDismissDrag(cumulativeDy.coerceAtLeast(0f))
+                                ZoomGestureAxis.HORIZ_PAGER -> if (state.isZoomed) {
+                                    currentOnPagerDrag(cumulativeDx)
+                                    change.consume()
+                                }
+                                ZoomGestureAxis.VERT_DISMISS -> {
+                                    currentOnDismissDrag(cumulativeDy.coerceAtLeast(0f))
+                                    change.consume()
+                                }
+                                ZoomGestureAxis.VERT_PANEL -> {
+                                    currentOnPanelDrag((-cumulativeDy).coerceAtLeast(0f))
+                                    change.consume()
+                                }
                                 ZoomGestureAxis.PAN -> {
                                     val (cx, cy) = clampOffset(state.offsetX + cumulativeDx, state.offsetY + cumulativeDy, state.scale, overscrollPx)
                                     state.offsetX = cx
                                     state.offsetY = cy
+                                    change.consume()
                                 }
                                 else -> Unit
                             }
-                            change.consume()
                         }
                     } else {
                         when (axis) {
@@ -699,18 +755,17 @@ fun ZoomableImage(
                                 change.consume()
                             }
                             ZoomGestureAxis.HORIZ_PAGER -> {
-                                currentOnPagerDrag(delta.x)
-                                change.consume()
+                                if (state.isZoomed) {
+                                    currentOnPagerDrag(delta.x)
+                                    change.consume()
+                                }
                             }
                             ZoomGestureAxis.VERT_DISMISS -> {
                                 currentOnDismissDrag(cumulativeDy.coerceAtLeast(0f))
                                 change.consume()
                             }
                             ZoomGestureAxis.VERT_PANEL -> {
-                                if (!panelTriggered && -cumulativeDy > panelTriggerPx) {
-                                    panelTriggered = true
-                                    currentOnPanelSwipeUp()
-                                }
+                                currentOnPanelDrag((-cumulativeDy).coerceAtLeast(0f))
                                 change.consume()
                             }
                             ZoomGestureAxis.PINCH -> {
@@ -738,10 +793,20 @@ fun ZoomableImage(
             if (customContent != null) {
                 customContent(Modifier.fillMaxSize())
             } else {
-                // Instant cached thumbnail tier so swiping/dial-scrubbing/opening never flashes blank
+                // Stage 1: Instant cached 1536px q92 tier (zero blank/spinner)
                 val previewPainter = rememberAsyncImagePainter(
-                    model = VaultThumbKey(item = item, targetTierPx = previewTierPx, version = thumbVersion)
+                    model = VaultThumbKey(
+                        item = item,
+                        targetTierPx = previewTierPx,
+                        version = thumbVersion,
+                        forceFullTier = true
+                    )
                 )
+                LaunchedEffect(previewPainter.state, item.id) {
+                    if (previewPainter.state is AsyncImagePainter.State.Success) {
+                        OriginalImageDecoder.debugLogStage(1, item, "Viewer", "tier=$previewTierPx")
+                    }
+                }
                 Image(
                     painter = previewPainter,
                     contentDescription = item.originalName,
@@ -749,69 +814,85 @@ fun ZoomableImage(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                if (isOversizedStaticImage) {
-                    val baseBmp = largeBaseBitmap
-                    if (baseBmp != null) {
-                        val baseAlpha by animateFloatAsState(
-                            targetValue = 1f,
-                            animationSpec = tween(durationMillis = 100),
-                            label = "large_base_alpha"
+                if (isAnimatedOrVector) {
+                    if (loadStage2) {
+                        val animRequest = remember(item.uuid, thumbVersion) {
+                            ImageRequest.Builder(context)
+                                .data(VaultMediaKey(item = item, version = thumbVersion))
+                                .size(CoilSize.ORIGINAL)
+                                .precision(Precision.EXACT)
+                                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                                .allowHardware(true)
+                                .build()
+                        }
+                        val fullPainter = rememberAsyncImagePainter(model = animRequest)
+                        val fullReady = fullPainter.state is AsyncImagePainter.State.Success
+                        LaunchedEffect(fullReady, item.id) {
+                            if (fullReady) {
+                                OriginalImageDecoder.debugLogStage(2, item, "Viewer", "animatedOrVector=true")
+                            }
+                        }
+                        val fullAlpha by animateFloatAsState(
+                            targetValue = if (fullReady) 1f else 0f,
+                            animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 100),
+                            label = "full_anim_alpha"
                         )
                         Image(
-                            bitmap = baseBmp.asImageBitmap(),
-                            contentDescription = null,
+                            painter = fullPainter,
+                            contentDescription = item.originalName,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { alpha = baseAlpha }
+                                .graphicsLayer { alpha = fullAlpha }
                         )
                     }
-                    val tile = largeTile
-                    if (tile != null && state.scale > 1.25f) {
+                } else {
+                    val currentStage2 = stage2Entry
+                    val stage2Ready = currentStage2 != null && !currentStage2.bitmap.isRecycled
+                    val stage2Alpha by animateFloatAsState(
+                        targetValue = if (stage2Ready) 1f else 0f,
+                        animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 100),
+                        label = "stage2_alpha"
+                    )
+                    if (stage2Ready) {
+                        Image(
+                            bitmap = currentStage2.bitmap.asImageBitmap(),
+                            contentDescription = item.originalName,
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.High,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = stage2Alpha }
+                        )
+                    }
+
+                    // Stage 3: Tiled region overlay at zoom > 1.2x
+                    val tiles = activeTiles
+                    if (tiles.isNotEmpty() && state.scale > 1.2f) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val drawFit = min(size.width / rawImgW, size.height / rawImgH)
                             val imgW = rawImgW * drawFit
                             val imgH = rawImgH * drawFit
                             val left = (size.width - imgW) / 2f
                             val top = (size.height - imgH) / 2f
-                            val dstLeft = (left + tile.u0 * imgW).roundToInt()
-                            val dstTop = (top + tile.v0 * imgH).roundToInt()
-                            val dstRight = (left + tile.u1 * imgW).roundToInt()
-                            val dstBottom = (top + tile.v1 * imgH).roundToInt()
-                            val dstW = (dstRight - dstLeft).coerceAtLeast(1)
-                            val dstH = (dstBottom - dstTop).coerceAtLeast(1)
-                            drawImage(
-                                image = tile.bitmap.asImageBitmap(),
-                                dstOffset = IntOffset(dstLeft, dstTop),
-                                dstSize = IntSize(dstW, dstH)
-                            )
+                            tiles.values.forEach { tile ->
+                                if (!tile.bitmap.isRecycled) {
+                                    val dstLeft = (left + tile.u0 * imgW).roundToInt()
+                                    val dstTop = (top + tile.v0 * imgH).roundToInt()
+                                    val dstRight = (left + tile.u1 * imgW).roundToInt()
+                                    val dstBottom = (top + tile.v1 * imgH).roundToInt()
+                                    val dstW = (dstRight - dstLeft).coerceAtLeast(1)
+                                    val dstH = (dstBottom - dstTop).coerceAtLeast(1)
+                                    drawImage(
+                                        image = tile.bitmap.asImageBitmap(),
+                                        dstOffset = IntOffset(dstLeft, dstTop),
+                                        dstSize = IntSize(dstW, dstH),
+                                        filterQuality = FilterQuality.High
+                                    )
+                                }
+                            }
                         }
                     }
-                } else if (loadFullRes) {
-                    val fullRequest = remember(item.uuid, thumbVersion) {
-                        ImageRequest.Builder(context)
-                            .data(VaultMediaKey(item = item, version = thumbVersion))
-                            .size(CoilSize.ORIGINAL)
-                            .precision(Precision.EXACT)
-                            .bitmapConfig(Bitmap.Config.ARGB_8888)
-                            .allowHardware(true)
-                            .build()
-                    }
-                    val fullPainter = rememberAsyncImagePainter(model = fullRequest)
-                    val fullReady = fullPainter.state is AsyncImagePainter.State.Success
-                    val fullAlpha by animateFloatAsState(
-                        targetValue = if (fullReady) 1f else 0f,
-                        animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 90),
-                        label = "full_res_alpha"
-                    )
-                    Image(
-                        painter = fullPainter,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = fullAlpha }
-                    )
                 }
             }
         }
@@ -833,45 +914,3 @@ private fun rotatePointInverse(px: Float, py: Float, quarterTurns: Int): Pair<Fl
         else -> px to py
     }
 }
-
-private fun rotateBitmapByExif(bmp: Bitmap, orientation: Int): Bitmap {
-    val matrix = Matrix()
-    when (orientation) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
-        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
-        else -> return bmp
-    }
-    return runCatching {
-        Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true).also {
-            if (it != bmp) bmp.recycle()
-        }
-    }.getOrDefault(bmp)
-}
-
-private fun mapDisplayedUvToRawRect(
-    u0: Float,
-    v0: Float,
-    u1: Float,
-    v1: Float,
-    rawW: Int,
-    rawH: Int,
-    orientation: Int
-): AndroidRect {
-    val (ru0, rv0, ru1, rv1) = when (orientation) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> floatArrayOf(v0, 1f - u1, v1, 1f - u0)
-        ExifInterface.ORIENTATION_ROTATE_180 -> floatArrayOf(1f - u1, 1f - v1, 1f - u0, 1f - v0)
-        ExifInterface.ORIENTATION_ROTATE_270 -> floatArrayOf(1f - v1, u0, 1f - v0, u1)
-        else -> floatArrayOf(u0, v0, u1, v1)
-    }
-    val l = floorClamp(ru0 * rawW, 0, rawW - 1)
-    val t = floorClamp(rv0 * rawH, 0, rawH - 1)
-    val r = ceilClamp(ru1 * rawW, l + 1, rawW)
-    val b = ceilClamp(rv1 * rawH, t + 1, rawH)
-    return AndroidRect(l, t, r, b)
-}
-
-private fun floorClamp(v: Float, lo: Int, hi: Int): Int = v.toInt().coerceIn(lo, hi)
-private fun ceilClamp(v: Float, lo: Int, hi: Int): Int = ceil(v).toInt().coerceIn(lo, hi)

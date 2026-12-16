@@ -5,11 +5,13 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
+import androidx.exifinterface.media.ExifInterface
 import com.example.data.db.Album
 import com.example.data.db.MediaItem
+import com.example.data.db.MediaType
+import com.example.data.db.StorageMode
 import com.example.data.db.UmbraDao
 import com.example.data.prefs.VaultPreferences
-import com.example.data.security.CryptoManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,10 +23,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.security.MessageDigest
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.util.UUID
 
 data class ImportProgressState(
@@ -85,6 +85,11 @@ class MediaImporter(
 
         activeJob = scope.launch {
             val settings = prefs.getSnapshot()
+            val targetMode = when {
+                settings.encryptFilesAtRest -> StorageMode.AES
+                settings.shieldStorageEnabled -> StorageMode.SHIELD
+                else -> StorageMode.PLAIN
+            }
             var destinationAlbumId = albumId
             var albumDisplayName = "Unsorted"
 
@@ -98,7 +103,6 @@ class MediaImporter(
                 destinationAlbumId = null
             }
 
-            // Remember last destination
             prefs.setDefaultDestinationAlbumId(destinationAlbumId ?: -1L)
 
             val availBytes = storage.availableInternalBytes()
@@ -117,7 +121,7 @@ class MediaImporter(
             val sourceUrisToDelete = mutableListOf<Uri>()
             var duplicatesSkipped = 0
             var failedCount = 0
-            val buffer = ByteArray(1024 * 1024) // 1MB streaming buffer for 4GB+ videos
+            val access = storage.fileAccess
 
             try {
                 for ((index, uri) in uris.withIndex()) {
@@ -132,98 +136,129 @@ class MediaImporter(
                     }
 
                     val uuid = UUID.randomUUID().toString()
-                    val tempPlainFile = File(context.cacheDir, "import_tmp_$uuid")
+                    var writtenResult: VaultFileAccess.AtomicWriteResult? = null
                     var importedSuccess = false
 
                     try {
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        var copiedBytes = 0L
                         val startNs = System.nanoTime()
-                        var headerSample = ByteArray(0)
+                        var lastProgressUpdateNs = startNs
 
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(tempPlainFile).use { output ->
-                                while (true) {
+                        context.contentResolver.openInputStream(uri)?.use { rawInput ->
+                            val cancelAwareInput = object : FilterInputStream(rawInput) {
+                                override fun read(b: ByteArray, off: Int, len: Int): Int {
                                     if (!isActive) throw CancellationException()
-                                    val read = input.read(buffer)
-                                    if (read <= 0) break
-                                    if (headerSample.isEmpty()) {
-                                        headerSample = buffer.copyOf(minOf(read, 64))
-                                    }
-                                    output.write(buffer, 0, read)
-                                    digest.update(buffer, 0, read)
-                                    copiedBytes += read
-                                    val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
-                                    val speed = (copiedBytes / elapsedSec).toLong()
-                                    _state.update { it.copy(bytesPerSecond = speed) }
+                                    return super.read(b, off, len)
                                 }
                             }
+                            writtenResult = access.writeNewMediaFromStreamAtomic(
+                                input = cancelAwareInput,
+                                targetMode = targetMode,
+                                onBytesProgress = { copiedBytes ->
+                                    val nowNs = System.nanoTime()
+                                    if (nowNs - lastProgressUpdateNs >= 100_000_000L) {
+                                        lastProgressUpdateNs = nowNs
+                                        val elapsedSec = ((nowNs - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+                                        val speed = (copiedBytes / elapsedSec).toLong()
+                                        _state.update { it.copy(bytesPerSecond = speed) }
+                                    }
+                                }
+                            )
                         } ?: throw IllegalStateException("Cannot open URI: $uri")
 
-                        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
-
-                        if (settings.skipDuplicates && dao.findByHash(sha256) != null) {
+                        var writeRes = writtenResult!!
+                        if (settings.skipDuplicates && dao.findByHash(writeRes.sha256) != null) {
                             duplicatesSkipped++
-                            tempPlainFile.delete()
+                            access.secureDeleteFile(writeRes.file, settings.secureDeleteEnabled)
                             _state.update { it.copy(duplicatesSkipped = duplicatesSkipped) }
                             continue
                         }
 
-                        val (mime, mediaType, extension) = storage.detectMimeAndType(headerSample, declaredMime, rawName)
-                        val metadata = storage.processMediaFile(
-                            plainTempFile = tempPlainFile,
-                            uuid = uuid,
-                            mime = mime,
-                            type = mediaType,
-                            extension = extension,
-                            encryptThumb = settings.encryptFilesAtRest || settings.secureCache,
-                            thumbQuality = settings.effectiveThumbQuality,
-                            stripGps = settings.stripLocationOnImport,
-                            smartTagsEnabled = settings.smartTagsEnabled
+                        var (mime, mediaType, extension) = storage.detectMimeAndType(
+                            writeRes.headerSample,
+                            declaredMime,
+                            rawName
                         )
 
-                        val destFile = storage.mediaFileByUuid(uuid, extension, settings.encryptFilesAtRest)
-                        if (settings.encryptFilesAtRest) {
-                            FileInputStream(tempPlainFile).use { fis ->
-                                CryptoManager.encryptStreamToFile(fis, destFile, copiedBytes)
-                            }
-                            tempPlainFile.delete()
-                        } else {
-                            if (!tempPlainFile.renameTo(destFile)) {
-                                tempPlainFile.copyTo(destFile, overwrite = true)
-                                tempPlainFile.delete()
-                            }
-                        }
-
-                        val item = MediaItem(
+                        var item = MediaItem(
                             uuid = uuid,
                             originalName = rawName,
                             mime = mime,
                             type = mediaType,
                             extension = extension,
-                            size = copiedBytes.takeIf { it > 0 } ?: declaredSize,
+                            size = writeRes.plainSize.takeIf { it > 0 } ?: declaredSize,
+                            width = 0,
+                            height = 0,
+                            duration = 0L,
+                            dateTaken = System.currentTimeMillis(),
+                            dateImported = System.currentTimeMillis(),
+                            albumId = destinationAlbumId,
+                            hash = writeRes.sha256,
+                            encrypted = targetMode == StorageMode.AES,
+                            storageMode = targetMode,
+                            shieldSeed = writeRes.shieldSeed,
+                            shieldRegion = writeRes.shieldRegion,
+                            physicalName = writeRes.physicalName
+                        )
+
+                        // Strip GPS if requested for images via an opaque temp rewrite so original bytes never leak
+                        if (settings.stripLocationOnImport && mediaType == MediaType.IMAGE) {
+                            val gpsStripTemp = access.createOpaqueWorkTempFile(extension.ifBlank { "jpg" })
+                            try {
+                                access.openInputStream(item).use { ins ->
+                                    gpsStripTemp.outputStream().use { out -> ins.copyTo(out, 65_536) }
+                                }
+                                val exif = ExifInterface(gpsStripTemp.absolutePath)
+                                val hadGps = exif.latLong != null
+                                if (hadGps) {
+                                    MediaMetadataInspector.GPS_TAGS.forEach { tag -> exif.setAttribute(tag, null) }
+                                    runCatching { exif.saveAttributes() }
+                                    val rewritten = access.writePlainFileToTargetModeAtomic(gpsStripTemp, targetMode)
+                                    access.secureDeleteFile(writeRes.file, settings.secureDeleteEnabled)
+                                    writeRes = rewritten
+                                    item = item.copy(
+                                        size = rewritten.plainSize,
+                                        hash = rewritten.sha256,
+                                        shieldSeed = rewritten.shieldSeed,
+                                        shieldRegion = rewritten.shieldRegion,
+                                        physicalName = rewritten.physicalName,
+                                        gpsLat = null,
+                                        gpsLon = null
+                                    )
+                                }
+                            } catch (_: Exception) {
+                                // Keep original file cleanly if EXIF rewriting unsupported for this format
+                            } finally {
+                                access.secureDeleteFile(gpsStripTemp, settings.secureDeleteEnabled)
+                            }
+                        }
+
+                        val metadata = storage.processVaultMediaItem(
+                            item = item,
+                            encryptThumb = settings.encryptFilesAtRest || settings.secureCache,
+                            thumbQuality = settings.effectiveThumbQuality,
+                            stripGpsNoticeOnly = settings.stripLocationOnImport,
+                            smartTagsEnabled = settings.smartTagsEnabled
+                        )
+
+                        item = item.copy(
                             width = metadata.width,
                             height = metadata.height,
                             duration = metadata.durationMs,
                             dateTaken = metadata.dateTakenMs,
-                            dateImported = System.currentTimeMillis(),
-                            albumId = destinationAlbumId,
-                            hash = sha256,
                             phash = metadata.phash,
                             tags = metadata.autoTags.joinToString(","),
                             dominantColor = metadata.dominantColor,
                             paletteJson = metadata.paletteJson,
-                            encrypted = settings.encryptFilesAtRest,
                             gpsLat = metadata.gpsLat,
                             gpsLon = metadata.gpsLon,
                             blurScore = metadata.blurScore
                         )
+
                         val rowId = dao.insertMedia(item)
                         importedIds.add(rowId)
                         sourceUrisToDelete.add(uri)
                         importedSuccess = true
 
-                        // Set cover if album had none
                         if (destinationAlbumId != null) {
                             val album = dao.getAlbumById(destinationAlbumId)
                             if (album != null && album.coverMediaId == null) {
@@ -239,10 +274,10 @@ class MediaImporter(
                             )
                         }
                     } catch (e: CancellationException) {
-                        tempPlainFile.delete()
+                        writtenResult?.file?.let { access.secureDeleteFile(it, settings.secureDeleteEnabled) }
                         throw e
                     } catch (_: Exception) {
-                        tempPlainFile.delete()
+                        writtenResult?.file?.let { access.secureDeleteFile(it, settings.secureDeleteEnabled) }
                         if (!importedSuccess) failedCount++
                     }
                 }
@@ -270,6 +305,7 @@ class MediaImporter(
                     )
                 }
             } finally {
+                access.clearTransientTempFiles(settings.secureDeleteEnabled)
                 runCatching {
                     context.stopService(Intent(context, ImportForegroundService::class.java))
                 }

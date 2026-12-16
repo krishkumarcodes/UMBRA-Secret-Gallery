@@ -10,6 +10,8 @@
     <string name="import_media">Import Media</string>
     <string name="import_channel_name">Vault Imports</string>
     <string name="import_channel_desc">Background progress for importing media into UMBRA</string>
+    <string name="import_notif_title">UMBRA Vault</string>
+    <string name="import_notif_progress">Importing %1$d of %2$d items</string>
     <string name="uninstall_warning_title">Offline Vault Notice</string>
     <string name="uninstall_warning_body">Media inside UMBRA is stored privately on this device and is permanently deleted if you uninstall the app. Use Export or Vault Backup in Settings to keep a copy of anything important.</string>
     <string name="dont_show_again">Don\'t show again</string>

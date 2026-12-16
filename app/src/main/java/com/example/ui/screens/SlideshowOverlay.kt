@@ -26,15 +26,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,19 +62,22 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Size as CoilSize
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
-import com.example.data.security.CryptoManager
+import com.example.data.vault.ActiveBitmapPool
+import com.example.data.vault.OriginalImageDecoder
 import com.example.data.vault.VaultMediaKey
 import com.example.data.vault.VaultStorageManager
 import com.example.data.vault.VaultThumbKey
@@ -83,6 +89,7 @@ import com.example.ui.components.UmbraIcons
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.UmbraTextStyles
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -245,26 +252,97 @@ fun SlideshowOverlay(
                                 )
                             }
                         }
-                        val slideRequest = remember(item.id, thumbVersion, context) {
-                            ImageRequest.Builder(context)
-                                .data(VaultMediaKey(item = item, version = thumbVersion))
-                                .size(CoilSize.ORIGINAL)
-                                .precision(Precision.EXACT)
-                                .bitmapConfig(Bitmap.Config.ARGB_8888)
-                                .crossfade(false)
-                                .build()
+                        val isAnimatedOrVector = remember(item.id, item.extension, item.mime) {
+                            OriginalImageDecoder.isAnimatedOrVector(item)
                         }
-                        Image(
-                            painter = rememberAsyncImagePainter(model = slideRequest),
-                            contentDescription = item.originalName,
-                            contentScale = ContentScale.Fit,
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     scaleX = zoomAnim.value
                                     scaleY = zoomAnim.value
                                 }
-                        )
+                        ) {
+                            val boxWInt = constraints.maxWidth.coerceAtLeast(64)
+                            val boxHInt = constraints.maxHeight.coerceAtLeast(64)
+
+                            Image(
+                                painter = rememberAsyncImagePainter(
+                                    model = VaultThumbKey(
+                                        item = item,
+                                        targetTierPx = 1536,
+                                        version = thumbVersion,
+                                        forceFullTier = true
+                                    )
+                                ),
+                                contentDescription = item.originalName,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+
+                            if (isAnimatedOrVector) {
+                                val slideRequest = remember(item.id, thumbVersion, context) {
+                                    ImageRequest.Builder(context)
+                                        .data(VaultMediaKey(item = item, version = thumbVersion))
+                                        .size(CoilSize.ORIGINAL)
+                                        .precision(Precision.EXACT)
+                                        .bitmapConfig(Bitmap.Config.ARGB_8888)
+                                        .crossfade(false)
+                                        .build()
+                                }
+                                Image(
+                                    painter = rememberAsyncImagePainter(model = slideRequest),
+                                    contentDescription = item.originalName,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                var stage2Entry by remember(item.id, thumbVersion) {
+                                    mutableStateOf<ActiveBitmapPool.PooledBitmap?>(null)
+                                }
+                                DisposableEffect(item.id, thumbVersion) {
+                                    onDispose {
+                                        ActiveBitmapPool.release(stage2Entry)
+                                        stage2Entry = null
+                                    }
+                                }
+                                LaunchedEffect(item.id, thumbVersion, boxWInt, boxHInt) {
+                                    val decoded = OriginalImageDecoder.decodeStage2ScreenFit(
+                                        context = context,
+                                        storage = storage,
+                                        item = item,
+                                        thumbVersion = thumbVersion,
+                                        targetBoxWidthPx = boxWInt,
+                                        targetBoxHeightPx = boxHInt,
+                                        allowHardware = true,
+                                        surface = "Slideshow"
+                                    )
+                                    if (decoded != null) {
+                                        val prev = stage2Entry
+                                        stage2Entry = decoded
+                                        if (prev != null && prev !== decoded) ActiveBitmapPool.release(prev)
+                                    }
+                                }
+                                val entry = stage2Entry
+                                val ready = entry != null && !entry.bitmap.isRecycled
+                                val stage2Alpha by animateFloatAsState(
+                                    targetValue = if (ready) 1f else 0f,
+                                    animationSpec = tween(if (theme.reduceMotion) 0 else 100),
+                                    label = "slideshow_stage2_alpha"
+                                )
+                                if (ready) {
+                                    Image(
+                                        bitmap = entry.bitmap.asImageBitmap(),
+                                        contentDescription = item.originalName,
+                                        contentScale = ContentScale.Fit,
+                                        filterQuality = FilterQuality.High,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer { alpha = stage2Alpha }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -283,6 +361,7 @@ fun SlideshowOverlay(
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .statusBarsPadding()
+                            .displayCutoutPadding()
                             .padding(horizontal = 20.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -313,7 +392,9 @@ fun SlideshowOverlay(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
+                            .displayCutoutPadding()
                             .padding(horizontal = 20.dp, vertical = 24.dp)
+                            .widthIn(max = 560.dp)
                             .fillMaxWidth()
                     ) {
                         Column(
@@ -369,20 +450,27 @@ fun SlideshowOverlay(
                                         val selected = photoDurationMs == ms
                                         Box(
                                             modifier = Modifier
+                                                .minimumInteractiveComponentSize()
                                                 .clip(CircleShape)
-                                                .background(if (selected) Color.White else Color.White.copy(alpha = 0.14f))
                                                 .clickable {
                                                     hudVisible = true
                                                     photoDurationMs = ms
-                                                }
-                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                },
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
-                                                text = lbl,
-                                                style = UmbraTextStyles.NumeralsTabularM,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (selected) Color(0xFF0A0A0C) else Color.White
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(if (selected) Color.White else Color.White.copy(alpha = 0.14f))
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = lbl,
+                                                    style = UmbraTextStyles.NumeralsTabularM,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (selected) Color(0xFF0A0A0C) else Color.White
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -434,18 +522,25 @@ private fun SlideshowTogglePill(
 ) {
     Box(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
-            .background(if (active) Color.White else Color.White.copy(alpha = 0.14f))
-            .border(1.dp, Color.White.copy(alpha = if (active) 1f else 0.18f), CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            style = UmbraTextStyles.Caption,
-            fontWeight = FontWeight.SemiBold,
-            color = if (active) Color(0xFF0A0A0C) else Color.White
-        )
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (active) Color.White else Color.White.copy(alpha = 0.14f))
+                .border(1.dp, Color.White.copy(alpha = if (active) 1f else 0.18f), CircleShape)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = label,
+                style = UmbraTextStyles.Caption,
+                fontWeight = FontWeight.SemiBold,
+                color = if (active) Color(0xFF0A0A0C) else Color.White
+            )
+        }
     }
 }
 
@@ -459,21 +554,21 @@ private fun SlideshowVideoStage(
     onCompleted: () -> Unit
 ) {
     val context = LocalContext.current
-    val file = remember(item.id) { storage.mediaFileFor(item) }
-    val player = remember(item.id) {
-        val dataSourceFactory = if (item.encrypted) {
-            DataSource.Factory { CryptoManager.EncryptedMedia3DataSource() }
-        } else {
-            DefaultDataSource.Factory(context)
-        }
+    val uri = remember(item.id, item.physicalName, item.storageMode) {
+        storage.fileAccess.mediaUriFor(item)
+    }
+    val player = remember(item.id, uri) {
+        val dataSourceFactory = storage.fileAccess.createMedia3DataSourceFactory(item)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply {
-                setMediaItem(Media3Item.fromUri(Uri.fromFile(file)))
-                prepare()
+                if (uri != null) {
+                    setMediaItem(Media3Item.fromUri(uri))
+                    prepare()
+                }
                 volume = if (muted) 0f else 1f
-                playWhenReady = !paused
+                playWhenReady = !paused && uri != null
             }
     }
 

@@ -29,9 +29,11 @@
 -keep class androidx.exifinterface.media.ExifInterface { *; }
 -dontwarn androidx.media3.**
 
-# Strip debug logs in release R8 builds
+# Strip debug/info/warn logs in release R8 builds
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
     public static int v(...);
     public static int d(...);
+    public static int i(...);
+    public static int w(...);
 }

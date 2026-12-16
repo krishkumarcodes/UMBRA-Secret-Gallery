@@ -1,0 +1,5 @@
+UMBRA v0.6.0 (build10):
+- Unified Hold-to-Peek + Hold-and-Drag multi-selection across Gallery (Grid, Masonry, Timeline), Album Detail, Smart Collections, Search, Recent, and Trash grids with edge auto-scroll, Timeline group toggles, circular action dock + separate round Delete, and Undo Trash
+- Rebuilt original-quality image pipeline: screen-fit exact ARGB_8888 decode, wide-gamut ColorSpace preservation, tiled BitmapRegionDecoder zoom detail (>1.2x), and 92% WebP thumbnail tiers with lazy background upgrade
+- Polished Timeline Dial slider (no overlap or clipping, aligned center needle, 44dp+ touch targets) and viewport-bounded Peek preview card with info capsule
+- Redesigned edge-to-edge Photo Editor with hold-to-compare, aspect-locked Crop, centered Adjust sliders, filter intensity control, Rotate panel, circular tool dock + Reset, and full-resolution Save sheet

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.vault.VaultSortKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -27,8 +28,8 @@ enum class DisguiseMode { NONE, CALCULATOR, NOTES }
 
 enum class ThumbnailQualityTier(val label: String, val webpQuality: Int, val maxTierPx: Int) {
     LOW("80% · 512", 80, 512),
-    MEDIUM("90% · 1024", 90, 1024),
-    HIGH("95% · 1536", 95, 1536)
+    MEDIUM("88% · 1024", 88, 1024),
+    HIGH("92% · 1536", 92, 1536)
 }
 
 @Immutable
@@ -48,7 +49,10 @@ data class VaultSettings(
     val flagSecure: Boolean = true,
     val disguiseMode: DisguiseMode = DisguiseMode.NONE,
     val encryptFilesAtRest: Boolean = false,
+    val shieldStorageEnabled: Boolean = true,
+    val secureDeleteEnabled: Boolean = true,
     val secureCache: Boolean = true,
+    val deviceWarningDismissed: Boolean = false,
     val recoveryQuestion: String = "",
     val recoveryAnswerHash: String = "",
     val recoveryAnswerSalt: String = "",
@@ -68,7 +72,8 @@ data class VaultSettings(
     val reduceMotion: Boolean = false,
     val defaultViewerFill: Boolean = false, // false = Fit, true = Fill
     val hapticsEnabled: Boolean = true,
-    val previewOnLongPress: Boolean = true,
+    val gallerySortKey: VaultSortKey = VaultSortKey.NEWEST,
+    val galleryPinchColumns: Int = 3,
     // Import & Storage
     val defaultDestinationAlbumId: Long = -1L, // -1 = Unsorted
     val autoPromptRemoveOriginals: Boolean = true,
@@ -84,7 +89,10 @@ data class VaultSettings(
     val hardwareDecoding: Boolean = true,
     // Search
     val smartTagsEnabled: Boolean = true,
-    val recentSearches: List<String> = emptyList()
+    val recentSearches: List<String> = emptyList(),
+    // First-use tips
+    val tipGallerySeen: Boolean = false,
+    val tipViewerActionsSeen: Boolean = false
 ) {
     val effectiveThumbQuality: Int
         get() = if (autoThumbnailQuality) 92 else thumbnailQualityTier.webpQuality
@@ -112,7 +120,10 @@ class VaultPreferences(private val context: Context) {
         val FLAG_SECURE = booleanPreferencesKey("flag_secure")
         val DISGUISE_MODE = stringPreferencesKey("disguise_mode")
         val ENCRYPT_FILES = booleanPreferencesKey("encrypt_files")
+        val SHIELD_STORAGE = booleanPreferencesKey("shield_storage_enabled")
+        val SECURE_DELETE = booleanPreferencesKey("secure_delete_enabled")
         val SECURE_CACHE = booleanPreferencesKey("secure_cache")
+        val DEVICE_WARNING_DISMISSED = booleanPreferencesKey("device_warning_dismissed")
         val RECOVERY_QUESTION = stringPreferencesKey("recovery_question")
         val RECOVERY_ANSWER_HASH = stringPreferencesKey("recovery_answer_hash")
         val RECOVERY_ANSWER_SALT = stringPreferencesKey("recovery_answer_salt")
@@ -132,7 +143,8 @@ class VaultPreferences(private val context: Context) {
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val DEFAULT_VIEWER_FILL = booleanPreferencesKey("default_viewer_fill")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
-        val PREVIEW_ON_LONG_PRESS = booleanPreferencesKey("preview_on_long_press")
+        val GALLERY_SORT_KEY = stringPreferencesKey("gallery_sort_key")
+        val GALLERY_PINCH_COLUMNS = intPreferencesKey("gallery_pinch_columns")
 
         val DEFAULT_DEST_ALBUM = longPreferencesKey("default_dest_album")
         val AUTO_PROMPT_DELETE = booleanPreferencesKey("auto_prompt_delete")
@@ -148,6 +160,9 @@ class VaultPreferences(private val context: Context) {
         val HARDWARE_DEC = booleanPreferencesKey("hardware_dec")
         val SMART_TAGS = booleanPreferencesKey("smart_tags")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches_json")
+        val THUMB_Q92_MIGRATED = booleanPreferencesKey("thumb_q92_migrated_v7")
+        val TIP_GALLERY_SEEN = booleanPreferencesKey("tip_gallery_seen_v10")
+        val TIP_VIEWER_ACTIONS_SEEN = booleanPreferencesKey("tip_viewer_actions_seen_v9")
     }
 
     val settingsFlow: Flow<VaultSettings> = context.umbraDataStore.data.map { p ->
@@ -170,7 +185,10 @@ class VaultPreferences(private val context: Context) {
             flagSecure = p[Keys.FLAG_SECURE] ?: true,
             disguiseMode = p[Keys.DISGUISE_MODE]?.let { runCatching { DisguiseMode.valueOf(it) }.getOrNull() } ?: DisguiseMode.NONE,
             encryptFilesAtRest = p[Keys.ENCRYPT_FILES] ?: false,
+            shieldStorageEnabled = p[Keys.SHIELD_STORAGE] ?: true,
+            secureDeleteEnabled = p[Keys.SECURE_DELETE] ?: true,
             secureCache = p[Keys.SECURE_CACHE] ?: true,
+            deviceWarningDismissed = p[Keys.DEVICE_WARNING_DISMISSED] ?: false,
             recoveryQuestion = p[Keys.RECOVERY_QUESTION] ?: "",
             recoveryAnswerHash = p[Keys.RECOVERY_ANSWER_HASH] ?: "",
             recoveryAnswerSalt = p[Keys.RECOVERY_ANSWER_SALT] ?: "",
@@ -189,7 +207,9 @@ class VaultPreferences(private val context: Context) {
             reduceMotion = p[Keys.REDUCE_MOTION] ?: false,
             defaultViewerFill = p[Keys.DEFAULT_VIEWER_FILL] ?: false,
             hapticsEnabled = p[Keys.HAPTICS_ENABLED] ?: true,
-            previewOnLongPress = p[Keys.PREVIEW_ON_LONG_PRESS] ?: true,
+            gallerySortKey = p[Keys.GALLERY_SORT_KEY]?.let { runCatching { com.example.data.vault.VaultSortKey.valueOf(it) }.getOrNull() }
+                ?: com.example.data.vault.VaultSortKey.NEWEST,
+            galleryPinchColumns = (p[Keys.GALLERY_PINCH_COLUMNS] ?: 3).coerceIn(2, 6),
             defaultDestinationAlbumId = p[Keys.DEFAULT_DEST_ALBUM] ?: -1L,
             autoPromptRemoveOriginals = p[Keys.AUTO_PROMPT_DELETE] ?: true,
             skipDuplicates = p[Keys.SKIP_DUPLICATES] ?: true,
@@ -204,7 +224,9 @@ class VaultPreferences(private val context: Context) {
             gestureBrightnessVolume = p[Keys.GESTURE_BV] ?: true,
             hardwareDecoding = p[Keys.HARDWARE_DEC] ?: true,
             smartTagsEnabled = p[Keys.SMART_TAGS] ?: true,
-            recentSearches = recentList
+            recentSearches = recentList,
+            tipGallerySeen = p[Keys.TIP_GALLERY_SEEN] ?: false,
+            tipViewerActionsSeen = p[Keys.TIP_VIEWER_ACTIONS_SEEN] ?: false
         )
     }
 
@@ -247,7 +269,10 @@ class VaultPreferences(private val context: Context) {
     suspend fun setFlagSecure(enabled: Boolean) = edit { it[Keys.FLAG_SECURE] = enabled }
     suspend fun setDisguiseMode(mode: DisguiseMode) = edit { it[Keys.DISGUISE_MODE] = mode.name }
     suspend fun setEncryptFilesAtRest(enabled: Boolean) = edit { it[Keys.ENCRYPT_FILES] = enabled }
+    suspend fun setShieldStorageEnabled(enabled: Boolean) = edit { it[Keys.SHIELD_STORAGE] = enabled }
+    suspend fun setSecureDeleteEnabled(enabled: Boolean) = edit { it[Keys.SECURE_DELETE] = enabled }
     suspend fun setSecureCache(enabled: Boolean) = edit { it[Keys.SECURE_CACHE] = enabled }
+    suspend fun setDeviceWarningDismissed(dismissed: Boolean) = edit { it[Keys.DEVICE_WARNING_DISMISSED] = dismissed }
 
     suspend fun setRecoveryQuestion(question: String, answerHash: String, answerSalt: String) = edit {
         it[Keys.RECOVERY_QUESTION] = question
@@ -280,7 +305,8 @@ class VaultPreferences(private val context: Context) {
     suspend fun setReduceMotion(enabled: Boolean) = edit { it[Keys.REDUCE_MOTION] = enabled }
     suspend fun setDefaultViewerFill(fill: Boolean) = edit { it[Keys.DEFAULT_VIEWER_FILL] = fill }
     suspend fun setHapticsEnabled(enabled: Boolean) = edit { it[Keys.HAPTICS_ENABLED] = enabled }
-    suspend fun setPreviewOnLongPress(enabled: Boolean) = edit { it[Keys.PREVIEW_ON_LONG_PRESS] = enabled }
+    suspend fun setGallerySortKey(sortKey: com.example.data.vault.VaultSortKey) = edit { it[Keys.GALLERY_SORT_KEY] = sortKey.name }
+    suspend fun setGalleryPinchColumns(cols: Int) = edit { it[Keys.GALLERY_PINCH_COLUMNS] = cols.coerceIn(2, 6) }
 
     suspend fun setDefaultDestinationAlbumId(albumId: Long) = edit { it[Keys.DEFAULT_DEST_ALBUM] = albumId }
     suspend fun setAutoPromptRemoveOriginals(enabled: Boolean) = edit { it[Keys.AUTO_PROMPT_DELETE] = enabled }
@@ -309,6 +335,19 @@ class VaultPreferences(private val context: Context) {
     }
 
     suspend fun clearRecentSearches() = edit { it[Keys.RECENT_SEARCHES] = "[]" }
+
+    suspend fun isThumbQ92Migrated(): Boolean {
+        return context.umbraDataStore.data.map { it[Keys.THUMB_Q92_MIGRATED] ?: false }.first()
+    }
+
+    suspend fun markThumbQ92Migrated() = edit { it[Keys.THUMB_Q92_MIGRATED] = true }
+
+    suspend fun markGalleryTipSeen() = edit { it[Keys.TIP_GALLERY_SEEN] = true }
+    suspend fun markViewerActionsTipSeen() = edit { it[Keys.TIP_VIEWER_ACTIONS_SEEN] = true }
+    suspend fun resetFirstUseTips() = edit {
+        it[Keys.TIP_GALLERY_SEEN] = false
+        it[Keys.TIP_VIEWER_ACTIONS_SEEN] = false
+    }
 
     suspend fun resetAllPreferences() {
         context.umbraDataStore.edit { it.clear() }

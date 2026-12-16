@@ -119,16 +119,9 @@ class MediaMetadataInspector(
     private val storage: VaultStorageManager
 ) {
     suspend fun inspect(item: MediaItem, albumName: String): MediaDetailedMetadata = withContext(Dispatchers.IO) {
-        val file = storage.mediaFileFor(item)
-        var tempPlain: File? = null
-        val plainFile = if (file.exists() && item.encrypted) {
-            File(context.cacheDir, "inspect_${UUID.randomUUID()}.${item.extension.ifBlank { "tmp" }}").also { tmp ->
-                tempPlain = tmp
-                runCatching { CryptoManager.decryptFileToTempFile(file, tmp) }
-            }
-        } else file
-
-        val dateModifiedMs = if (file.exists()) file.lastModified().takeIf { it > 0L } ?: item.dateImported else item.dateImported
+        val access = storage.fileAccess
+        val exists = access.exists(item)
+        val dateModifiedMs = if (exists) access.lastModified(item) else item.dateImported
         var hasCaptureDate = item.dateTaken > 0L && item.dateTaken != item.dateImported
         var dateTakenMs = item.dateTaken.takeIf { it > 0L } ?: dateModifiedMs
 
@@ -161,79 +154,88 @@ class MediaMetadataInspector(
         var sampleRateHz: Int? = null
         var videoRotationDeg: Int? = null
 
-        try {
-            if (plainFile.exists()) {
-                if (item.type == MediaType.IMAGE) {
-                    runCatching {
-                        val exif = ExifInterface(plainFile.absolutePath)
-                        parseExifDateTimeOriginalMillis(exif)?.let {
-                            dateTakenMs = it
-                            hasCaptureDate = true
-                        }
-                        val orient = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)
-                        orientationLabel = formatOrientation(orient)
-                        colorSpace = when (exif.getAttributeInt(ExifInterface.TAG_COLOR_SPACE, -1)) {
-                            1 -> "sRGB"
-                            2 -> "Adobe RGB"
-                            65535 -> "Uncalibrated"
-                            else -> null
-                        }
-                        val bits = exif.getAttributeInt(ExifInterface.TAG_BITS_PER_SAMPLE, -1)
-                        if (bits > 0) bitDepth = "$bits-bit"
+        if (exists) {
+            if (item.type == MediaType.IMAGE) {
+                runCatching {
+                    val pfd = if (access.effectiveStorageMode(item) != com.example.data.db.StorageMode.AES) {
+                        access.openProxyFd(item)
+                    } else null
+                    val exif = if (pfd != null) {
+                        pfd.use { ExifInterface(it.fileDescriptor) }
+                    } else {
+                        access.openInputStream(item).use { ExifInterface(it) }
+                    }
+                    parseExifDateTimeOriginalMillis(exif)?.let {
+                        dateTakenMs = it
+                        hasCaptureDate = true
+                    }
+                    val orient = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)
+                    orientationLabel = formatOrientation(orient)
+                    colorSpace = when (exif.getAttributeInt(ExifInterface.TAG_COLOR_SPACE, -1)) {
+                        1 -> "sRGB"
+                        2 -> "Adobe RGB"
+                        65535 -> "Uncalibrated"
+                        else -> null
+                    }
+                    val bits = exif.getAttributeInt(ExifInterface.TAG_BITS_PER_SAMPLE, -1)
+                    if (bits > 0) bitDepth = "$bits-bit"
 
-                        make = exif.getAttribute(ExifInterface.TAG_MAKE)?.trim()?.takeIf { it.isNotEmpty() }
-                        model = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim()?.takeIf { it.isNotEmpty() }
-                        lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL)?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: exif.getAttribute(ExifInterface.TAG_LENS_MAKE)?.trim()?.takeIf { it.isNotEmpty() }
-                        exif.getAttributeDouble(ExifInterface.TAG_F_NUMBER, -1.0).takeIf { it > 0.0 }?.let { f ->
-                            aperture = if (f % 1.0 == 0.0) "f/${f.toInt()}" else String.format(Locale.US, "f/%.1f", f)
-                        }
-                        exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, -1.0).takeIf { it > 0.0 }?.let { exp ->
-                            shutterSpeed = if (exp >= 1.0) {
-                                String.format(Locale.US, "%.1f s", exp)
-                            } else {
-                                "1/${(1.0 / exp).roundToInt().coerceAtLeast(1)} s"
-                            }
-                        }
-                        exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                            iso = "ISO $it"
-                        } ?: exif.getAttribute("ISOSpeedRatings")?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                            iso = "ISO $it"
-                        }
-                        exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, -1.0).takeIf { it > 0.0 }?.let { fl ->
-                            focalLength = if (fl % 1.0 == 0.0) "${fl.toInt()} mm" else String.format(Locale.US, "%.1f mm", fl)
-                        }
-                        exif.getAttributeInt(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, -1).takeIf { it > 0 }?.let { fl35 ->
-                            focalLength35mm = "$fl35 mm (35mm eq.)"
-                        }
-                        exif.getAttributeInt(ExifInterface.TAG_FLASH, -1).takeIf { it >= 0 }?.let { flVal ->
-                            flash = if ((flVal and 1) == 1) "Fired" else "Did not fire"
-                        }
-                        exif.getAttributeInt(ExifInterface.TAG_WHITE_BALANCE, -1).takeIf { it >= 0 }?.let { wb ->
-                            whiteBalance = if (wb == 0) "Auto" else "Manual"
-                        }
-                        exif.getAttributeInt(ExifInterface.TAG_EXPOSURE_MODE, -1).takeIf { it >= 0 }?.let { em ->
-                            exposureMode = when (em) {
-                                0 -> "Auto"
-                                1 -> "Manual"
-                                2 -> "Auto bracket"
-                                else -> null
-                            }
-                        }
-                        software = exif.getAttribute(ExifInterface.TAG_SOFTWARE)?.trim()?.takeIf { it.isNotEmpty() }
-                        exif.latLong?.let { coords ->
-                            lat = coords[0]
-                            lon = coords[1]
-                        }
-                        val hasAlt = exif.getAttribute(ExifInterface.TAG_GPS_ALTITUDE) != null
-                        if (hasAlt) {
-                            alt = exif.getAltitude(Double.NaN).takeIf { !it.isNaN() }
+                    make = exif.getAttribute(ExifInterface.TAG_MAKE)?.trim()?.takeIf { it.isNotEmpty() }
+                    model = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim()?.takeIf { it.isNotEmpty() }
+                    lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL)?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: exif.getAttribute(ExifInterface.TAG_LENS_MAKE)?.trim()?.takeIf { it.isNotEmpty() }
+                    exif.getAttributeDouble(ExifInterface.TAG_F_NUMBER, -1.0).takeIf { it > 0.0 }?.let { f ->
+                        aperture = if (f % 1.0 == 0.0) "f/${f.toInt()}" else String.format(Locale.US, "f/%.1f", f)
+                    }
+                    exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, -1.0).takeIf { it > 0.0 }?.let { exp ->
+                        shutterSpeed = if (exp >= 1.0) {
+                            String.format(Locale.US, "%.1f s", exp)
+                        } else {
+                            "1/${(1.0 / exp).roundToInt().coerceAtLeast(1)} s"
                         }
                     }
-                } else if (item.type == MediaType.VIDEO) {
-                    val retriever = MediaMetadataRetriever()
-                    try {
-                        retriever.setDataSource(plainFile.absolutePath)
+                    exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        iso = "ISO $it"
+                    } ?: exif.getAttribute("ISOSpeedRatings")?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        iso = "ISO $it"
+                    }
+                    exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, -1.0).takeIf { it > 0.0 }?.let { fl ->
+                        focalLength = if (fl % 1.0 == 0.0) "${fl.toInt()} mm" else String.format(Locale.US, "%.1f mm", fl)
+                    }
+                    exif.getAttributeInt(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, -1).takeIf { it > 0 }?.let { fl35 ->
+                        focalLength35mm = "$fl35 mm (35mm eq.)"
+                    }
+                    exif.getAttributeInt(ExifInterface.TAG_FLASH, -1).takeIf { it >= 0 }?.let { flVal ->
+                        flash = if ((flVal and 1) == 1) "Fired" else "Did not fire"
+                    }
+                    exif.getAttributeInt(ExifInterface.TAG_WHITE_BALANCE, -1).takeIf { it >= 0 }?.let { wb ->
+                        whiteBalance = if (wb == 0) "Auto" else "Manual"
+                    }
+                    exif.getAttributeInt(ExifInterface.TAG_EXPOSURE_MODE, -1).takeIf { it >= 0 }?.let { em ->
+                        exposureMode = when (em) {
+                            0 -> "Auto"
+                            1 -> "Manual"
+                            2 -> "Auto bracket"
+                            else -> null
+                        }
+                    }
+                    software = exif.getAttribute(ExifInterface.TAG_SOFTWARE)?.trim()?.takeIf { it.isNotEmpty() }
+                    exif.latLong?.let { coords ->
+                        lat = coords[0]
+                        lon = coords[1]
+                    }
+                    val hasAlt = exif.getAttribute(ExifInterface.TAG_GPS_ALTITUDE) != null
+                    if (hasAlt) {
+                        alt = exif.getAltitude(Double.NaN).takeIf { !it.isNaN() }
+                    }
+                }
+            } else if (item.type == MediaType.VIDEO) {
+                val retriever = MediaMetadataRetriever()
+                var dataSource: android.media.MediaDataSource? = null
+                try {
+                    dataSource = access.openMediaDataSource(item)
+                    if (dataSource != null) {
+                        retriever.setDataSource(dataSource)
                         if (width <= 0) {
                             width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
                         }
@@ -249,42 +251,51 @@ class MediaMetadataInspector(
                             ?.toFloatOrNull()
                             ?.takeIf { it > 0f }
                             ?.let { fps -> frameRate = formatFps(fps) }
-                    } catch (_: Exception) {
-                    } finally {
-                        runCatching { retriever.release() }
                     }
+                } catch (_: Exception) {
+                } finally {
+                    runCatching { dataSource?.close() }
+                    runCatching { retriever.release() }
+                }
 
-                    val extractor = MediaExtractor()
-                    try {
-                        extractor.setDataSource(plainFile.absolutePath)
-                        for (i in 0 until extractor.trackCount) {
-                            val fmt = extractor.getTrackFormat(i)
-                            val trackMime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
-                            if (trackMime.startsWith("video/") && videoCodec == null) {
-                                videoCodec = friendlyCodecName(trackMime)
-                                if (frameRate == null && fmt.containsKey(MediaFormat.KEY_FRAME_RATE)) {
-                                    val fps = runCatching { fmt.getFloat(MediaFormat.KEY_FRAME_RATE) }.getOrNull()
-                                        ?: runCatching { fmt.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat() }.getOrNull()
-                                    if (fps != null && fps > 0f) frameRate = formatFps(fps)
-                                }
-                                if (bitrateBps == null && fmt.containsKey(MediaFormat.KEY_BIT_RATE)) {
-                                    bitrateBps = runCatching { fmt.getInteger(MediaFormat.KEY_BIT_RATE).toLong() }.getOrNull()
-                                }
-                            } else if (trackMime.startsWith("audio/") && audioCodec == null) {
-                                audioCodec = friendlyCodecName(trackMime)
-                                if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                                    sampleRateHz = runCatching { fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrNull()
-                                }
+                val extractor = MediaExtractor()
+                var extractorPfd: android.os.ParcelFileDescriptor? = null
+                try {
+                    val mds = access.openMediaDataSource(item)
+                    if (mds != null) {
+                        extractor.setDataSource(mds)
+                    } else {
+                        extractorPfd = access.openProxyFd(item)
+                        if (extractorPfd != null) {
+                            extractor.setDataSource(extractorPfd.fileDescriptor)
+                        }
+                    }
+                    for (i in 0 until extractor.trackCount) {
+                        val fmt = extractor.getTrackFormat(i)
+                        val trackMime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
+                        if (trackMime.startsWith("video/") && videoCodec == null) {
+                            videoCodec = friendlyCodecName(trackMime)
+                            if (frameRate == null && fmt.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+                                val fps = runCatching { fmt.getFloat(MediaFormat.KEY_FRAME_RATE) }.getOrNull()
+                                    ?: runCatching { fmt.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat() }.getOrNull()
+                                if (fps != null && fps > 0f) frameRate = formatFps(fps)
+                            }
+                            if (bitrateBps == null && fmt.containsKey(MediaFormat.KEY_BIT_RATE)) {
+                                bitrateBps = runCatching { fmt.getInteger(MediaFormat.KEY_BIT_RATE).toLong() }.getOrNull()
+                            }
+                        } else if (trackMime.startsWith("audio/") && audioCodec == null) {
+                            audioCodec = friendlyCodecName(trackMime)
+                            if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                                sampleRateHz = runCatching { fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrNull()
                             }
                         }
-                    } catch (_: Exception) {
-                    } finally {
-                        runCatching { extractor.release() }
                     }
+                } catch (_: Exception) {
+                } finally {
+                    runCatching { extractor.release() }
+                    runCatching { extractorPfd?.close() }
                 }
             }
-        } finally {
-            tempPlain?.delete()
         }
 
         MediaDetailedMetadata(
@@ -328,40 +339,44 @@ class MediaMetadataInspector(
     }
 
     /**
-     * Removes all EXIF GPS tags from the stored image in-place (handling encrypted files transparently).
-     * Returns updated MediaItem metadata fields or null on failure.
+     * Removes all EXIF GPS tags safely via an opaque work file and atomic replacement through [VaultFileAccess].
+     * Returns updated MediaItem if rewritten, or null on failure.
      */
-    suspend fun stripLocationData(item: MediaItem): Triple<Long, String, Boolean>? = withContext(Dispatchers.IO) {
+    suspend fun stripLocationData(item: MediaItem, secureDelete: Boolean = true): MediaItem? = withContext(Dispatchers.IO) {
         if (item.type != MediaType.IMAGE) return@withContext null
-        val file = storage.mediaFileFor(item)
-        if (!file.exists()) return@withContext null
+        val access = storage.fileAccess
+        if (!access.exists(item)) return@withContext null
 
-        val tempPlain = if (item.encrypted) {
-            File(context.cacheDir, "strip_gps_${UUID.randomUUID()}.${item.extension.ifBlank { "jpg" }}")
-        } else null
-
+        val tempPlain = access.createOpaqueWorkTempFile(item.extension.ifBlank { "jpg" })
         try {
-            val targetPlain = if (tempPlain != null) {
-                CryptoManager.decryptFileToTempFile(file, tempPlain)
-                tempPlain
-            } else file
-
-            val exif = ExifInterface(targetPlain.absolutePath)
+            access.openInputStream(item).use { ins ->
+                tempPlain.outputStream().use { out -> ins.copyTo(out, 65_536) }
+            }
+            val exif = ExifInterface(tempPlain.absolutePath)
             GPS_TAGS.forEach { tag -> exif.setAttribute(tag, null) }
             exif.saveAttributes()
 
-            val newSha = storage.computeSha256(targetPlain)
-            val newSize = targetPlain.length()
-            if (tempPlain != null) {
-                FileInputStream(targetPlain).use { fis ->
-                    CryptoManager.encryptStreamToFile(fis, file, newSize)
-                }
+            val targetMode = access.effectiveStorageMode(item)
+            val written = access.writePlainFileToTargetModeAtomic(tempPlain, targetMode)
+            val oldFile = access.resolveExistingMediaFile(item)
+            if (oldFile != null && oldFile.absolutePath != written.file.absolutePath) {
+                access.secureDeleteFile(oldFile, secureDelete)
             }
-            Triple(newSize, newSha, true)
+            item.copy(
+                size = written.plainSize,
+                hash = written.sha256,
+                storageMode = written.storageMode,
+                shieldSeed = written.shieldSeed,
+                shieldRegion = written.shieldRegion,
+                physicalName = written.physicalName,
+                encrypted = written.storageMode == com.example.data.db.StorageMode.AES,
+                gpsLat = null,
+                gpsLon = null
+            )
         } catch (_: Exception) {
             null
         } finally {
-            tempPlain?.delete()
+            access.secureDeleteFile(tempPlain, secureDelete)
         }
     }
 

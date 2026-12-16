@@ -20,7 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -137,6 +139,14 @@ fun MediaTagsSheet(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { addTag(input) }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = theme.textPrimary,
+                    unfocusedTextColor = theme.textPrimary,
+                    focusedBorderColor = theme.accent,
+                    unfocusedBorderColor = theme.hairline,
+                    focusedPlaceholderColor = theme.textTertiary,
+                    unfocusedPlaceholderColor = theme.textTertiary
+                ),
                 modifier = Modifier.weight(1f)
             )
             AppSurface(
@@ -184,42 +194,48 @@ fun MediaTagsSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 tags.forEach { tag ->
-                    Row(
+                    Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
-                            .background(theme.surfaceRaised)
-                            .border(1.dp, theme.hairline, CircleShape)
-                            .clickable { removeTag(tag) }
-                            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .clickable { removeTag(tag) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (TagRules.isSmartTag(tag)) {
-                            PhIcon(
-                                resId = UmbraIcons.Sparkle,
-                                contentDescription = "Smart tag",
-                                tint = theme.textSecondary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                        Text(
-                            text = tag,
-                            style = UmbraTextStyles.BodyM,
-                            color = theme.textPrimary
-                        )
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(theme.hairline),
-                            contentAlignment = Alignment.Center
+                                .background(theme.surfaceRaised, CircleShape)
+                                .border(1.dp, theme.hairline, CircleShape)
+                                .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            PhIcon(
-                                resId = UmbraIcons.Close,
-                                contentDescription = "Remove $tag",
-                                tint = theme.textSecondary,
-                                modifier = Modifier.size(11.dp)
+                            if (TagRules.isSmartTag(tag)) {
+                                PhIcon(
+                                    resId = UmbraIcons.Sparkle,
+                                    contentDescription = "Smart tag",
+                                    tint = theme.textSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = tag,
+                                style = UmbraTextStyles.BodyM,
+                                color = theme.textPrimary
                             )
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(theme.hairline),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                PhIcon(
+                                    resId = UmbraIcons.Close,
+                                    contentDescription = "Remove $tag",
+                                    tint = theme.textSecondary,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -233,27 +249,33 @@ fun MediaTagsSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 popularSuggestions.forEach { sug ->
-                    Row(
+                    Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
-                            .background(theme.surfaceRaised)
-                            .border(1.dp, theme.hairline, CircleShape)
-                            .clickable { addTag(sug) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .clickable { addTag(sug) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        PhIcon(
-                            resId = UmbraIcons.Plus,
-                            contentDescription = null,
-                            tint = theme.textSecondary,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = sug,
-                            style = UmbraTextStyles.BodyM,
-                            color = theme.textPrimary
-                        )
+                        Row(
+                            modifier = Modifier
+                                .background(theme.surfaceRaised, CircleShape)
+                                .border(1.dp, theme.hairline, CircleShape)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PhIcon(
+                                resId = UmbraIcons.Plus,
+                                contentDescription = null,
+                                tint = theme.textSecondary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = sug,
+                                style = UmbraTextStyles.BodyM,
+                                color = theme.textPrimary
+                            )
+                        }
                     }
                 }
             }

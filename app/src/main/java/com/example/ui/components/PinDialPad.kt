@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -60,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -69,6 +75,7 @@ import com.example.data.security.PinKeypadHelper
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.SoraFontFamily
 import com.example.ui.theme.UmbraTextStyles
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -117,7 +124,7 @@ fun PinDotsRow(
             val fillColor by animateColorAsState(
                 targetValue = when {
                     isError -> DialRedCrimson
-                    isSuccess -> Color.White
+                    isSuccess -> theme.success
                     filled -> theme.accent
                     else -> Color.Transparent
                 },
@@ -127,9 +134,9 @@ fun PinDotsRow(
             val ringColor by animateColorAsState(
                 targetValue = when {
                     isError -> DialRedCrimson
-                    isSuccess -> Color.White
+                    isSuccess -> theme.success
                     filled -> theme.accent
-                    else -> theme.hairline.copy(alpha = if (theme.isDark) 0.35f else 0.28f)
+                    else -> (if (theme.isDark) Color.White else Color.Black).copy(alpha = if (theme.isDark) 0.35f else 0.28f)
                 },
                 animationSpec = tween(120),
                 label = "dot_ring"
@@ -171,16 +178,23 @@ fun UmbraPinDialPad(
     val validLayout = remember(scrambledLayout) {
         if (PinKeypadHelper.isValidLayout(scrambledLayout)) scrambledLayout else PinKeypadHelper.FALLBACK_LAYOUT
     }
+    val currentOnDigit by rememberUpdatedState(onDigit)
+    val currentOnDelete by rememberUpdatedState(onDelete)
+    val currentOnClearAll by rememberUpdatedState(onClearAll)
+    val deleteClick = remember { { currentOnDelete() } }
+    val clearAllClick = remember { { currentOnClearAll() } }
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
         val compact = maxHeight < 390.dp || maxWidth < 310.dp
-        val keySize = if (compact) 68.dp else 80.dp
+        val vGap = if (maxHeight < 280.dp) 8.dp else if (compact) 12.dp else 18.dp
+        val maxKeyForHeight = ((maxHeight - vGap * 3f - 8.dp) / 4f).coerceAtLeast(48.dp)
+        val keySize = if (compact) minOf(68.dp, maxKeyForHeight) else 80.dp
         val hGap = if (compact) 18.dp else 24.dp
-        val vGap = if (compact) 12.dp else 18.dp
-        val fontSize = if (compact) 26.sp else 30.sp
+        val fontSize = (keySize.value * 0.36f).coerceIn(18f, 30f).sp
+        val digitStyle = remember { androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum") }
 
         Column(
             verticalArrangement = Arrangement.spacedBy(vGap),
@@ -191,6 +205,7 @@ fun UmbraPinDialPad(
                     for (colIndex in 0..2) {
                         val keyIdx = rowIndex * 3 + colIndex
                         val digit = validLayout[keyIdx]
+                        val digitClick = remember(digit) { { currentOnDigit(digit) } }
                         DialKeyButton(
                             keySize = keySize,
                             index = keyIdx,
@@ -199,14 +214,15 @@ fun UmbraPinDialPad(
                             enabled = enabled,
                             testTag = "pin_key_$digit",
                             contentDesc = "Digit $digit",
-                            onClick = { onDigit(digit) }
-                        ) { _, textColor ->
+                            onClick = digitClick
+                        ) { textColor ->
                             Text(
                                 text = digit.toString(),
                                 fontFamily = SoraFontFamily,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = fontSize,
-                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                                style = digitStyle,
                                 color = textColor
                             )
                         }
@@ -216,6 +232,7 @@ fun UmbraPinDialPad(
 
             // Bottom row: [empty space] [tenth digit] [delete]
             val tenthDigit = validLayout[9]
+            val tenthDigitClick = remember(tenthDigit) { { currentOnDigit(tenthDigit) } }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(hGap),
                 verticalAlignment = Alignment.CenterVertically
@@ -230,14 +247,15 @@ fun UmbraPinDialPad(
                     enabled = enabled,
                     testTag = "pin_key_$tenthDigit",
                     contentDesc = "Digit $tenthDigit",
-                    onClick = { onDigit(tenthDigit) }
-                ) { _, textColor ->
+                    onClick = tenthDigitClick
+                ) { textColor ->
                     Text(
                         text = tenthDigit.toString(),
                         fontFamily = SoraFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = fontSize,
-                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        style = digitStyle,
                         color = textColor
                     )
                 }
@@ -250,9 +268,9 @@ fun UmbraPinDialPad(
                     enabled = enabled,
                     testTag = "pin_key_delete",
                     contentDesc = "Delete digit",
-                    onClick = onDelete,
-                    onLongClick = onClearAll
-                ) { _, textColor ->
+                    onClick = deleteClick,
+                    onLongClick = clearAllClick
+                ) { textColor ->
                     PhIcon(
                         resId = UmbraIcons.Backspace,
                         contentDescription = null,
@@ -276,25 +294,27 @@ private fun DialKeyButton(
     contentDesc: String,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
-    content: @Composable (isPressedRed: Boolean, textColor: Color) -> Unit
+    content: @Composable (textColor: Color) -> Unit
 ) {
     val theme = LocalUmbraTheme.current
     val haptics = LocalUmbraHaptics.current
     val viewConfig = LocalViewConfiguration.current
     val scope = rememberCoroutineScope()
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
 
-    val enterScale = remember { Animatable(if (animateEntrance && !reduceMotion) 0.82f else 1f) }
+    val enterScale = remember { Animatable(if (animateEntrance && !reduceMotion) 0.86f else 1f) }
     val enterAlpha = remember { Animatable(if (animateEntrance) 0f else 1f) }
 
     LaunchedEffect(animateEntrance, reduceMotion) {
         if (animateEntrance) {
-            delay(index * 18L)
+            delay(index * 12L)
             if (reduceMotion) {
                 enterScale.snapTo(1f)
-                enterAlpha.animateTo(1f, tween(180))
+                enterAlpha.animateTo(1f, tween(140))
             } else {
-                launch { enterAlpha.animateTo(1f, tween(180, easing = FastOutSlowInEasing)) }
-                launch { enterScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) }
+                launch { enterAlpha.animateTo(1f, tween(140, easing = FastOutSlowInEasing)) }
+                launch { enterScale.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)) }
             }
         }
     }
@@ -303,26 +323,19 @@ private fun DialKeyButton(
     val rippleProgress = remember { Animatable(0f) }
     val keyScale = remember { Animatable(1f) }
     var touchOrigin by remember { mutableStateOf<Offset?>(null) }
+    var isPressedLight by remember { mutableStateOf(false) }
+    var flashJob by remember { mutableStateOf<Job?>(null) }
 
-    val baseRing = remember(theme.isDark) {
+    val baseRingBrush = remember(theme.isDark) {
         val c = if (theme.isDark) Color.White else Color.Black
-        listOf(c.copy(alpha = if (theme.isDark) 0.16f else 0.12f), c.copy(alpha = 0.03f))
-    }
-
-    val ringColors = if (flashProgress.value > 0.01f) {
-        val t = flashProgress.value
-        listOf(
-            androidx.compose.ui.graphics.lerp(baseRing[0], DialRedCrimson.copy(alpha = 0.95f), t),
-            androidx.compose.ui.graphics.lerp(baseRing[1], DialRedCrimson.copy(alpha = 0.65f), t)
+        Brush.linearGradient(
+            listOf(c.copy(alpha = if (theme.isDark) 0.16f else 0.12f), c.copy(alpha = 0.03f))
         )
-    } else baseRing
-
-    // Spec: "The digit stays white." (Keep white on dark; blend cleanly to crisp white during crimson press on Porcelain)
-    val contentTint = if (theme.isDark) {
-        Color.White
-    } else {
-        androidx.compose.ui.graphics.lerp(theme.textPrimary, Color.White, flashProgress.value)
     }
+
+    // Never read flashProgress.value during composition: dark stays constant White;
+    // light only toggles cleanly on discrete press state (zero per-frame recomposition).
+    val contentTint = if (theme.isDark || isPressedLight) Color.White else theme.textPrimary
 
     Box(
         modifier = Modifier
@@ -340,21 +353,23 @@ private fun DialKeyButton(
             }
             .clip(CircleShape)
             .background(theme.surfaceRaised)
-            .border(width = 1.dp, brush = Brush.linearGradient(ringColors), shape = CircleShape)
+            .border(width = 1.dp, brush = baseRingBrush, shape = CircleShape)
             .pointerInput(enabled, reduceMotion) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     touchOrigin = down.position
                     haptics.tick()
+                    if (!theme.isDark) isPressedLight = true
 
-                    val animJob = scope.launch {
+                    flashJob?.cancel()
+                    flashJob = scope.launch {
                         flashProgress.snapTo(1f)
                         if (!reduceMotion) {
-                            launch { keyScale.animateTo(0.94f, tween(70, easing = FastOutSlowInEasing)) }
+                            launch { keyScale.animateTo(0.94f, tween(60, easing = FastOutSlowInEasing)) }
                             launch {
-                                rippleProgress.snapTo(0.15f)
-                                rippleProgress.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+                                rippleProgress.snapTo(0.22f)
+                                rippleProgress.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
                             }
                         } else {
                             rippleProgress.snapTo(1f)
@@ -362,28 +377,30 @@ private fun DialKeyButton(
                     }
 
                     var longPressed = false
-                    var up = if (onLongClick != null) {
+                    var up = if (currentOnLongClick != null) {
                         withTimeoutOrNull(viewConfig.longPressTimeoutMillis) {
                             waitForUpOrCancellation()
                         }
                     } else {
                         waitForUpOrCancellation()
                     }
-                    if (up == null && onLongClick != null) {
+                    if (up == null && currentOnLongClick != null) {
                         longPressed = true
                         haptics.bump()
-                        onLongClick()
+                        currentOnLongClick?.invoke()
                         up = waitForUpOrCancellation()
                     }
 
                     if (!longPressed && up != null) {
-                        onClick()
+                        currentOnClick()
                     }
 
-                    scope.launch {
-                        animJob.join()
-                        launch { keyScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)) }
-                        flashProgress.animateTo(0f, tween(450, easing = FastOutSlowInEasing))
+                    flashJob = scope.launch {
+                        if (!reduceMotion) {
+                            launch { keyScale.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)) }
+                        }
+                        flashProgress.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+                        isPressedLight = false
                         rippleProgress.snapTo(0f)
                     }
                 }
@@ -395,22 +412,28 @@ private fun DialKeyButton(
             if (f > 0.005f) {
                 if (reduceMotion) {
                     drawCircle(
-                        color = DialRedCrimson.copy(alpha = 0.60f * f),
+                        color = DialRedCrimson.copy(alpha = 0.62f * f),
                         radius = size.maxDimension
                     )
                 } else {
                     val origin = touchOrigin ?: Offset(size.width / 2f, size.height / 2f)
                     val maxRadius = hypot(size.width, size.height) * 0.78f
-                    val radius = (maxRadius * rippleProgress.value.coerceIn(0.15f, 1f))
+                    val radius = maxRadius * rippleProgress.value.coerceIn(0.22f, 1f)
                     drawCircle(
-                        color = DialRedCrimson.copy(alpha = 0.60f * f),
+                        color = DialRedCrimson.copy(alpha = 0.62f * f),
                         radius = radius,
                         center = origin
                     )
                 }
+                val strokePx = 1.5.dp.toPx()
+                drawCircle(
+                    color = DialRedCrimson.copy(alpha = 0.90f * f),
+                    radius = (size.minDimension - strokePx) * 0.5f,
+                    style = Stroke(width = strokePx)
+                )
             }
         }
-        content(flashProgress.value > 0.25f, contentTint)
+        content(contentTint)
     }
 }
 
@@ -542,14 +565,17 @@ fun UmbraPinFlowDialog(
         onDismiss = onDismiss
     ) {
         BackHandler(onBack = onDismiss)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(theme.bg)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-        ) {
+        DisableSensitiveFieldFeatures {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .protectFromTapjacking()
+                    .background(theme.bg)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
             AppCircleButton(
                 iconRes = UmbraIcons.Close,
                 contentDescription = "Close",
@@ -558,96 +584,182 @@ fun UmbraPinFlowDialog(
             )
 
             if (!showRecoveryPrompt) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 48.dp, bottom = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
+                val headline = when {
+                    titleOverride != null && step == 0 -> titleOverride
+                    step == 0 && mode == PinFlowMode.TURN_OFF_PIN -> "Turn off PIN"
+                    step == 0 -> "Enter current PIN"
+                    step == 1 -> if (mode == PinFlowMode.CHANGE_PIN) "Create new PIN" else "Create your PIN"
+                    else -> "Confirm your PIN"
+                }
+                val sub = when {
+                    subtitleOverride != null && step == 0 -> subtitleOverride
+                    step == 0 -> "Enter your $currentPinLength-digit PIN to continue"
+                    step == 1 -> "Remember this keypad layout — it stays consistent"
+                    else -> "Enter the same $selectedLength-digit PIN again"
+                }
+
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        val headline = when {
-                            titleOverride != null && step == 0 -> titleOverride
-                            step == 0 && mode == PinFlowMode.TURN_OFF_PIN -> "Turn off PIN"
-                            step == 0 -> "Enter current PIN"
-                            step == 1 -> if (mode == PinFlowMode.CHANGE_PIN) "Create new PIN" else "Create your PIN"
-                            else -> "Confirm your PIN"
-                        }
-                        val sub = when {
-                            subtitleOverride != null && step == 0 -> subtitleOverride
-                            step == 0 -> "Enter your $currentPinLength-digit PIN to continue"
-                            step == 1 -> "Remember this keypad layout — it stays consistent"
-                            else -> "Enter the same $selectedLength-digit PIN again"
-                        }
-
-                        Text(
-                            text = headline,
-                            style = UmbraTextStyles.displaySerif(32f),
-                            color = theme.textPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = sub,
-                            style = UmbraTextStyles.Caption,
-                            color = theme.textSecondary,
-                            textAlign = TextAlign.Center
-                        )
-
-                        // 4 / 6 digit segmented control on step 1
-                        if (step == 1 && (mode == PinFlowMode.SET_PIN || mode == PinFlowMode.CHANGE_PIN)) {
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(4, 6).forEach { len ->
-                                    AppChip(
-                                        label = "$len digits",
-                                        selected = selectedLength == len,
-                                        onClick = {
-                                            selectedLength = len
-                                            entered = ""
-                                            errorMsg = null
+                    val isLandscapeCompact = maxWidth > maxHeight && maxHeight < 480.dp
+                    if (isLandscapeCompact) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 760.dp)
+                                .padding(top = 40.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(20.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(0.45f),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = headline,
+                                    style = UmbraTextStyles.displaySerif(28f),
+                                    color = theme.textPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = sub,
+                                    style = UmbraTextStyles.Caption,
+                                    color = theme.textSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (step == 1 && (mode == PinFlowMode.SET_PIN || mode == PinFlowMode.CHANGE_PIN)) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(4, 6).forEach { len ->
+                                            AppChip(
+                                                label = "$len digits",
+                                                selected = selectedLength == len,
+                                                onClick = {
+                                                    selectedLength = len
+                                                    entered = ""
+                                                    errorMsg = null
+                                                }
+                                            )
                                         }
-                                    )
+                                    }
                                 }
+                                Spacer(modifier = Modifier.height(14.dp))
+                                PinDotsRow(
+                                    pinLength = activePinLength,
+                                    enteredCount = entered.length,
+                                    isError = isErrorState,
+                                    shakeOffsetPx = shakeX.value,
+                                    reduceMotion = reduceMotion
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = errorMsg ?: " ",
+                                    style = UmbraTextStyles.Caption,
+                                    color = DialRedCrimson,
+                                    textAlign = TextAlign.Center
+                                )
                             }
+                            UmbraPinDialPad(
+                                scrambledLayout = activeLayout,
+                                reduceMotion = reduceMotion,
+                                enabled = !isErrorState,
+                                animateEntrance = true,
+                                onDigit = ::handleDigit,
+                                onDelete = {
+                                    if (entered.isNotEmpty() && !isErrorState) {
+                                        entered = entered.dropLast(1)
+                                    }
+                                },
+                                onClearAll = {
+                                    if (!isErrorState) entered = ""
+                                },
+                                modifier = Modifier
+                                    .weight(0.55f)
+                                    .fillMaxHeight()
+                            )
                         }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 560.dp)
+                                .padding(top = 48.dp, bottom = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = headline,
+                                    style = UmbraTextStyles.displaySerif(32f),
+                                    color = theme.textPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = sub,
+                                    style = UmbraTextStyles.Caption,
+                                    color = theme.textSecondary,
+                                    textAlign = TextAlign.Center
+                                )
 
-                        Spacer(modifier = Modifier.height(22.dp))
-                        PinDotsRow(
-                            pinLength = activePinLength,
-                            enteredCount = entered.length,
-                            isError = isErrorState,
-                            shakeOffsetPx = shakeX.value,
-                            reduceMotion = reduceMotion
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = errorMsg ?: " ",
-                            style = UmbraTextStyles.Caption,
-                            color = DialRedCrimson
-                        )
-                    }
+                                // 4 / 6 digit segmented control on step 1
+                                if (step == 1 && (mode == PinFlowMode.SET_PIN || mode == PinFlowMode.CHANGE_PIN)) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(4, 6).forEach { len ->
+                                            AppChip(
+                                                label = "$len digits",
+                                                selected = selectedLength == len,
+                                                onClick = {
+                                                    selectedLength = len
+                                                    entered = ""
+                                                    errorMsg = null
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
 
-                    UmbraPinDialPad(
-                        scrambledLayout = activeLayout,
-                        reduceMotion = reduceMotion,
-                        enabled = !isErrorState,
-                        animateEntrance = true,
-                        onDigit = ::handleDigit,
-                        onDelete = {
-                            if (entered.isNotEmpty() && !isErrorState) {
-                                entered = entered.dropLast(1)
+                                Spacer(modifier = Modifier.height(22.dp))
+                                PinDotsRow(
+                                    pinLength = activePinLength,
+                                    enteredCount = entered.length,
+                                    isError = isErrorState,
+                                    shakeOffsetPx = shakeX.value,
+                                    reduceMotion = reduceMotion
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = errorMsg ?: " ",
+                                    style = UmbraTextStyles.Caption,
+                                    color = DialRedCrimson
+                                )
                             }
-                        },
-                        onClearAll = {
-                            if (!isErrorState) entered = ""
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                            UmbraPinDialPad(
+                                scrambledLayout = activeLayout,
+                                reduceMotion = reduceMotion,
+                                enabled = !isErrorState,
+                                animateEntrance = true,
+                                onDigit = ::handleDigit,
+                                onDelete = {
+                                    if (entered.isNotEmpty() && !isErrorState) {
+                                        entered = entered.dropLast(1)
+                                    }
+                                },
+                                onClearAll = {
+                                    if (!isErrorState) entered = ""
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
                 }
             } else {
                 // Optional recovery question card (never auto-opens keyboard unless user taps field)
@@ -659,7 +771,7 @@ fun UmbraPinFlowDialog(
                         shape = RoundedCornerShape(28.dp),
                         tone = AppSurfaceTone.OPAQUE_SHEET,
                         modifier = Modifier
-                            .widthIn(max = 360.dp)
+                            .widthIn(max = 380.dp)
                             .fillMaxWidth()
                     ) {
                         Column(
@@ -678,11 +790,21 @@ fun UmbraPinFlowDialog(
                                 style = UmbraTextStyles.BodyM,
                                 color = theme.textSecondary
                             )
+                            val fieldColors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = theme.textPrimary,
+                                unfocusedTextColor = theme.textPrimary,
+                                focusedBorderColor = theme.accent,
+                                unfocusedBorderColor = theme.hairline,
+                                focusedLabelColor = theme.textSecondary,
+                                unfocusedLabelColor = theme.textSecondary
+                            )
                             OutlinedTextField(
                                 value = recoveryQuestion,
                                 onValueChange = { recoveryQuestion = it },
                                 label = { Text("Security question (optional)") },
                                 singleLine = true,
+                                keyboardOptions = sensitivePinKeyboardOptions(KeyboardType.Text),
+                                colors = fieldColors,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
@@ -690,6 +812,8 @@ fun UmbraPinFlowDialog(
                                 onValueChange = { recoveryAnswer = it },
                                 label = { Text("Answer (optional)") },
                                 singleLine = true,
+                                keyboardOptions = sensitivePinKeyboardOptions(KeyboardType.Password),
+                                colors = fieldColors,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Row(
@@ -730,6 +854,7 @@ fun UmbraPinFlowDialog(
                         }
                     }
                 }
+            }
             }
         }
     }

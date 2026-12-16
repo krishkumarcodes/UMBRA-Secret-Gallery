@@ -7,11 +7,11 @@ import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.os.Build
-import android.os.StatFs
 import androidx.exifinterface.media.ExifInterface
 import androidx.palette.graphics.Palette
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
+import com.example.data.db.StorageMode
 import com.example.data.security.CryptoManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,8 +23,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
+import java.io.InputStream
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -36,15 +36,17 @@ data class ExtractedPalette(
     val dominant: Int = 0xFF16161C.toInt()
 )
 
-class VaultStorageManager(private val context: Context) {
-
-    val vaultRoot: File = File(context.filesDir, "vault").apply { mkdirs() }
-    val mediaDir: File = File(vaultRoot, "media").apply { mkdirs() }
-    val thumbsDir: File = File(vaultRoot, "thumbs").apply { mkdirs() }
-    val backgroundsDir: File = File(vaultRoot, "backgrounds").apply { mkdirs() }
-    val exportsDir: File = File(vaultRoot, "exports").apply { mkdirs() }
-    val shareTempDir: File = File(context.cacheDir, "share_temp").apply { mkdirs() }
-    val cameraTempDir: File = File(context.cacheDir, "camera_temp").apply { mkdirs() }
+class VaultStorageManager(
+    private val context: Context,
+    val fileAccess: VaultFileAccess = VaultFileAccess(context)
+) {
+    val vaultRoot: File get() = fileAccess.vaultRoot
+    val mediaDir: File get() = fileAccess.mediaDir
+    val thumbsDir: File get() = fileAccess.thumbsDir
+    val backgroundsDir: File get() = fileAccess.backgroundsDir
+    val exportsDir: File get() = fileAccess.exportsDir
+    val shareTempDir: File get() = fileAccess.shareTempDir
+    val cameraTempDir: File get() = fileAccess.cameraTempDir
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -52,97 +54,78 @@ class VaultStorageManager(private val context: Context) {
     private val thumbDecodeDispatcher = Dispatchers.IO.limitedParallelism(3)
     private val tierLocks = ConcurrentHashMap<String, Mutex>()
 
-    fun mediaFileFor(item: MediaItem): File {
-        val name = if (item.encrypted) "${item.uuid}.enc" else {
-            val ext = item.extension.takeIf { it.isNotBlank() } ?: "bin"
-            "${item.uuid}.$ext"
-        }
-        return File(mediaDir, name)
+    fun mediaExists(item: MediaItem): Boolean = fileAccess.exists(item)
+
+    fun pickTierPx(requestedPx: Int, maxTierPx: Int = 1536): Int =
+        Companion.pickTierPx(requestedPx, maxTierPx)
+
+    fun existingTierThumbInfo(uuid: String, tierPx: Int): Pair<File, Boolean>? =
+        fileAccess.existingThumbInfo(uuid, tierPx)
+
+    fun hasExistingTierThumb(item: MediaItem, requestedTierPx: Int): Boolean {
+        val tier = pickTierPx(requestedTierPx, maxTierPx = 1536)
+        return existingTierThumbInfo(item.uuid, tier) != null
     }
 
-    fun mediaFileByUuid(uuid: String, extension: String, encrypted: Boolean): File {
-        val name = if (encrypted) "$uuid.enc" else {
-            val ext = extension.takeIf { it.isNotBlank() } ?: "bin"
-            "$uuid.$ext"
-        }
-        return File(mediaDir, name)
-    }
-
-    fun pickTierPx(requestedPx: Int, maxTierPx: Int = 1536): Int {
-        val allowed = THUMB_TIERS.filter { it <= maxTierPx }.ifEmpty { listOf(160) }
-        return allowed.firstOrNull { it >= requestedPx } ?: allowed.last()
-    }
-
-    fun tierThumbFile(uuid: String, tierPx: Int, encrypted: Boolean): File {
-        return File(
-            thumbsDir,
-            if (encrypted) "${uuid}_${THUMB_SCHEMA}_t${tierPx}.thm.enc" else "${uuid}_${THUMB_SCHEMA}_t${tierPx}.webp"
-        )
-    }
-
-    fun existingTierThumbFile(uuid: String, tierPx: Int): Pair<File, Boolean>? {
-        val plain = File(thumbsDir, "${uuid}_${THUMB_SCHEMA}_t${tierPx}.webp")
-        if (plain.exists() && plain.length() > 0L) return plain to false
-        val enc = File(thumbsDir, "${uuid}_${THUMB_SCHEMA}_t${tierPx}.thm.enc")
-        if (enc.exists() && enc.length() > 0L) return enc to true
-        return null
-    }
-
-    fun bestAvailableSmallerTierFile(uuid: String, upToTierPx: Int = 1536): Pair<File, Boolean>? {
+    fun bestAvailableSmallerTierInfo(uuid: String, upToTierPx: Int = 1536): Triple<File, Boolean, Int>? {
         for (tier in THUMB_TIERS.filter { it <= upToTierPx }.sortedDescending()) {
-            existingTierThumbFile(uuid, tier)?.let { return it }
+            existingTierThumbInfo(uuid, tier)?.let { (f, enc) -> return Triple(f, enc, tier) }
         }
         // Fallback to legacy v0.2–v0.5.2 thumbnail files if present
-        for (tier in THUMB_TIERS.filter { it <= upToTierPx }.sortedDescending()) {
-            val legPlain = File(thumbsDir, "${uuid}_t${tier}.webp")
-            if (legPlain.exists() && legPlain.length() > 0L) return legPlain to false
-            val legEnc = File(thumbsDir, "${uuid}_t${tier}.thm.enc")
-            if (legEnc.exists() && legEnc.length() > 0L) return legEnc to true
+        for (dir in listOf(thumbsDir, fileAccess.legacyThumbsDir)) {
+            for (tier in THUMB_TIERS.filter { it <= upToTierPx }.sortedDescending()) {
+                val legPlain = File(dir, "${uuid}_t${tier}.webp")
+                if (legPlain.exists() && legPlain.length() > 0L) return Triple(legPlain, false, tier)
+                val legEnc = File(dir, "${uuid}_t${tier}.thm.enc")
+                if (legEnc.exists() && legEnc.length() > 0L) return Triple(legEnc, true, tier)
+            }
+            val legacyPlain = File(dir, "$uuid.jpg")
+            if (legacyPlain.exists() && legacyPlain.length() > 0L) return Triple(legacyPlain, false, 160)
+            val legacyEnc = File(dir, "$uuid.thm.enc")
+            if (legacyEnc.exists() && legacyEnc.length() > 0L) return Triple(legacyEnc, true, 160)
         }
-        val legacyPlain = File(thumbsDir, "$uuid.jpg")
-        if (legacyPlain.exists() && legacyPlain.length() > 0L) return legacyPlain to false
-        val legacyEnc = File(thumbsDir, "$uuid.thm.enc")
-        if (legacyEnc.exists() && legacyEnc.length() > 0L) return legacyEnc to true
         return null
     }
 
-    fun availableInternalBytes(): Long {
-        val stat = StatFs(vaultRoot.absolutePath)
-        return stat.availableBytes
-    }
+    fun availableInternalBytes(): Long = fileAccess.availableInternalBytes()
 
-    fun totalDeviceInternalBytes(): Long {
-        val stat = StatFs(vaultRoot.absolutePath)
-        return stat.totalBytes
-    }
+    fun totalDeviceInternalBytes(): Long = fileAccess.totalDeviceInternalBytes()
 
     fun calculateThumbCacheSize(): Long {
-        return thumbsDir.listFiles()?.sumOf { it.length() } ?: 0L
+        return fileAccess.calculateDirectoryBytes(thumbsDir) +
+            fileAccess.calculateDirectoryBytes(fileAccess.legacyThumbsDir)
     }
 
-    fun clearThumbCache() {
-        thumbsDir.listFiles()?.forEach { it.delete() }
+    fun clearThumbCache(secureDelete: Boolean = true) {
+        fileAccess.clearThumbs(secureDelete)
     }
 
-    fun deleteThumbTiers(uuid: String) {
-        for (tier in THUMB_TIERS) {
-            File(thumbsDir, "${uuid}_${THUMB_SCHEMA}_t${tier}.webp").delete()
-            File(thumbsDir, "${uuid}_${THUMB_SCHEMA}_t${tier}.thm.enc").delete()
-            File(thumbsDir, "${uuid}_t${tier}.webp").delete()
-            File(thumbsDir, "${uuid}_t${tier}.thm.enc").delete()
+    fun cleanupLegacyNonQ92Thumbs(): Int {
+        val marker = "_${THUMB_SCHEMA}_"
+        var removed = 0
+        for (dir in listOf(thumbsDir, fileAccess.legacyThumbsDir)) {
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name != ".nomedia" && !file.name.contains(marker)) {
+                    if (fileAccess.secureDeleteFile(file, true)) removed++
+                }
+            }
         }
-        File(thumbsDir, "$uuid.jpg").delete()
-        File(thumbsDir, "$uuid.thm.enc").delete()
+        return removed
     }
 
-    fun clearShareAndCameraCache() {
-        shareTempDir.listFiles()?.forEach { it.delete() }
-        cameraTempDir.listFiles()?.forEach { it.delete() }
+    fun deleteThumbTiers(uuid: String, secureDelete: Boolean = true) {
+        fileAccess.deleteThumbTiers(uuid, secureDelete)
     }
 
-    fun deleteMediaFiles(item: MediaItem) {
-        mediaFileFor(item).delete()
-        deleteThumbTiers(item.uuid)
+    fun clearShareAndCameraCache(secureDelete: Boolean = true) {
+        fileAccess.clearTransientTempFiles(secureDelete)
+    }
+
+    fun deleteMediaFiles(item: MediaItem, secureDelete: Boolean = true) {
+        fileAccess.resolveExistingMediaFile(item)?.let { file ->
+            fileAccess.secureDeleteFile(file, secureDelete)
+        }
+        fileAccess.deleteThumbTiers(item.uuid, secureDelete)
     }
 
     fun detectMimeAndType(headerBytes: ByteArray, declaredMime: String?, fileName: String): Triple<String, String, String> {
@@ -200,8 +183,127 @@ class VaultStorageManager(private val context: Context) {
     )
 
     /**
-     * Extracts metadata + generates the initial ~160px WebP thumbnail immediately during import
-     * so freshly imported items appear without waiting. Larger tiers (384, 768, 1536) build lazily on demand.
+     * Extracts metadata + generates the initial ~160px WebP thumbnail from an existing vault [MediaItem]
+     * strictly via [VaultFileAccess] (no plaintext temp copies for PLAIN/SHIELD, bounded memory).
+     */
+    fun processVaultMediaItem(
+        item: MediaItem,
+        encryptThumb: Boolean,
+        thumbQuality: Int,
+        stripGpsNoticeOnly: Boolean,
+        smartTagsEnabled: Boolean
+    ): ProcessedMetadata {
+        var width = 0
+        var height = 0
+        var durationMs = 0L
+        var dateTakenMs = fileAccess.lastModified(item)
+        var gpsLat: Double? = null
+        var gpsLon: Double? = null
+        var baseThumb: Bitmap? = null
+
+        if (item.type == MediaType.IMAGE) {
+            try {
+                val pfd = fileAccess.openProxyFd(item)
+                val exif: ExifInterface? = if (pfd != null) {
+                    runCatching { ExifInterface(pfd.fileDescriptor) }.getOrNull().also { runCatching { pfd.close() } }
+                } else {
+                    runCatching { fileAccess.openInputStream(item).use { ExifInterface(it) } }.getOrNull()
+                }
+                if (exif != null) {
+                    MediaMetadataInspector.parseExifDateTimeOriginalMillis(exif)?.let { dateTakenMs = it }
+                    exif.latLong?.let {
+                        if (!stripGpsNoticeOnly) {
+                            gpsLat = it[0]
+                            gpsLon = it[1]
+                        }
+                    }
+                }
+                val orientation = exif?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                    ?: ExifInterface.ORIENTATION_NORMAL
+
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                fileAccess.openProxyFd(item)?.use { bfd ->
+                    BitmapFactory.decodeFileDescriptor(bfd.fileDescriptor, null, bounds)
+                } ?: fileAccess.openInputStream(item).use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                }
+
+                width = bounds.outWidth
+                height = bounds.outHeight
+                if (width > 0 && height > 0) {
+                    baseThumb = decodeTargetScaledViaAccess(item, 160, orientation)
+                } else if (item.extension.lowercase() in RAW_EXTENSIONS && exif != null) {
+                    val rawThumb = exif.thumbnailBytes
+                    if (rawThumb != null) {
+                        val decoded = BitmapFactory.decodeByteArray(rawThumb, 0, rawThumb.size)
+                        if (decoded != null) {
+                            width = decoded.width
+                            height = decoded.height
+                            baseThumb = scaleDown(decoded, 160)
+                            if (baseThumb != decoded) decoded.recycle()
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Silent fallback for SVG/ICO/unrecognized image containers
+            }
+        } else if (item.type == MediaType.VIDEO) {
+            val retriever = MediaMetadataRetriever()
+            var dataSource: android.media.MediaDataSource? = null
+            try {
+                dataSource = fileAccess.openMediaDataSource(item)
+                if (dataSource != null) {
+                    retriever.setDataSource(dataSource)
+                    width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    val frameUs = videoPosterTimestampUs(durationMs)
+                    val rawFrame = extractScaledVideoFrame(retriever, frameUs, 160)
+                    if (rawFrame != null) {
+                        baseThumb = scaleDown(rawFrame, 160)
+                        if (baseThumb != rawFrame) rawFrame.recycle()
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                runCatching { dataSource?.close() }
+                runCatching { retriever.release() }
+            }
+        }
+
+        var phash = 0L
+        var blurScore = 1.0f
+        var extractedPalette = ExtractedPalette()
+        val autoTags = mutableListOf<String>()
+
+        if (baseThumb != null) {
+            saveTierThumbnail(baseThumb, item.uuid, 160, encryptThumb, thumbQuality)
+            phash = computeDHash(baseThumb)
+            blurScore = computeSharpnessScore(baseThumb)
+            extractedPalette = extractPalette(baseThumb)
+            if (smartTagsEnabled) {
+                autoTags.addAll(deriveSmartTags(width, height, item.type, item.extension, durationMs))
+            }
+            baseThumb.recycle()
+        }
+
+        return ProcessedMetadata(
+            width = width,
+            height = height,
+            durationMs = durationMs,
+            dateTakenMs = dateTakenMs,
+            gpsLat = gpsLat,
+            gpsLon = gpsLon,
+            phash = phash,
+            blurScore = blurScore,
+            dominantColor = extractedPalette.dominant,
+            paletteJson = json.encodeToString(extractedPalette),
+            autoTags = autoTags.distinct()
+        )
+    }
+
+    /**
+     * Kept for caller compatibility when working with an unencrypted staged temp file during import/edit.
      */
     fun processMediaFile(
         plainTempFile: File,
@@ -259,7 +361,6 @@ class VaultStorageManager(private val context: Context) {
                     }
                 }
             } catch (_: Exception) {
-                // Silent fallback for SVG/ICO/unrecognized image containers
             }
         } else if (type == MediaType.VIDEO) {
             val retriever = MediaMetadataRetriever()
@@ -313,67 +414,76 @@ class VaultStorageManager(private val context: Context) {
 
     /**
      * Lazily returns or builds the requested WebP tier thumbnail (~160, ~384, ~768, ~1536)
-     * off the main thread on a bounded 3-worker pool. Never decodes a full 50MP original into memory.
+     * off the main thread via [VaultFileAccess]. Never writes plaintext temps for PLAIN/SHIELD
+     * and never decodes a full 50MP original into memory.
      */
     suspend fun getOrBuildTierThumb(
         item: MediaItem,
         requestedTierPx: Int,
         encryptThumb: Boolean,
         webpQuality: Int
-    ): Pair<File, Boolean>? {
+    ): Triple<File, Boolean, Int>? {
         val tier = pickTierPx(requestedTierPx, maxTierPx = 1536)
-        existingTierThumbFile(item.uuid, tier)?.let { return it }
+        existingTierThumbInfo(item.uuid, tier)?.let { (f, enc) -> return Triple(f, enc, tier) }
 
         val lockKey = "${item.uuid}_$tier"
         val mutex = tierLocks.computeIfAbsent(lockKey) { Mutex() }
 
         return withContext(thumbDecodeDispatcher) {
             mutex.withLock {
-                existingTierThumbFile(item.uuid, tier)?.let { return@withLock it }
-
-                val source = mediaFileFor(item)
-                if (!source.exists()) {
-                    return@withLock bestAvailableSmallerTierFile(item.uuid)
+                existingTierThumbInfo(item.uuid, tier)?.let { (f, enc) -> return@withLock Triple(f, enc, tier) }
+                if (!fileAccess.exists(item)) {
+                    return@withLock bestAvailableSmallerTierInfo(item.uuid)
                 }
 
-                var tempPlain: File? = null
                 try {
-                    val plainFile = if (item.encrypted) {
-                        File(context.cacheDir, "thumb_dec_${item.uuid}_$tier").also { tmp ->
-                            tempPlain = tmp
-                            CryptoManager.decryptFileToTempFile(source, tmp)
-                        }
-                    } else source
-
                     val decoded: Bitmap? = when (item.type) {
                         MediaType.IMAGE -> {
                             val exifOrientation = runCatching {
-                                ExifInterface(plainFile.absolutePath)
-                                    .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-                            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-                            decodeTargetScaledBitmap(plainFile, tier, exifOrientation)
-                                ?: run {
-                                    if (item.extension.lowercase() in RAW_EXTENSIONS) {
-                                        val rawBytes = runCatching { ExifInterface(plainFile.absolutePath).thumbnailBytes }.getOrNull()
-                                        rawBytes?.let { b ->
-                                            BitmapFactory.decodeByteArray(b, 0, b.size)?.let { bmp ->
-                                                scaleDown(bmp, tier).also { if (it != bmp) bmp.recycle() }
-                                            }
-                                        }
-                                    } else null
+                                fileAccess.openProxyFd(item)?.use { pfd ->
+                                    ExifInterface(pfd.fileDescriptor)
+                                } ?: fileAccess.openInputStream(item).use { stream ->
+                                    ExifInterface(stream)
                                 }
+                            }.getOrNull()?.getAttributeInt(
+                                ExifInterface.TAG_ORIENTATION,
+                                ExifInterface.ORIENTATION_NORMAL
+                            ) ?: ExifInterface.ORIENTATION_NORMAL
+
+                            decodeTargetScaledViaAccess(item, tier, exifOrientation)
+                                ?: if (item.extension.lowercase() in RAW_EXTENSIONS) {
+                                    val rawBytes = runCatching {
+                                        val exif = fileAccess.openProxyFd(item)?.use { pfd ->
+                                            ExifInterface(pfd.fileDescriptor)
+                                        } ?: fileAccess.openInputStream(item).use { ExifInterface(it) }
+                                        exif.thumbnailBytes
+                                    }.getOrNull()
+                                    rawBytes?.let { b ->
+                                        BitmapFactory.decodeByteArray(
+                                            b,
+                                            0,
+                                            b.size,
+                                            BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                                        )?.let { bmp -> scaleDown(bmp, tier).also { if (it != bmp) bmp.recycle() } }
+                                    }
+                                } else null
                         }
                         MediaType.VIDEO -> {
                             val retriever = MediaMetadataRetriever()
+                            var dataSource: android.media.MediaDataSource? = null
                             try {
-                                retriever.setDataSource(plainFile.absolutePath)
-                                val frameUs = videoPosterTimestampUs(item.duration)
-                                extractScaledVideoFrame(retriever, frameUs, tier)?.let { raw ->
-                                    scaleDown(raw, tier).also { if (it != raw) raw.recycle() }
-                                }
+                                dataSource = fileAccess.openMediaDataSource(item)
+                                if (dataSource != null) {
+                                    retriever.setDataSource(dataSource)
+                                    val frameUs = videoPosterTimestampUs(item.duration)
+                                    extractScaledVideoFrame(retriever, frameUs, tier)?.let { raw ->
+                                        scaleDown(raw, tier).also { if (it != raw) raw.recycle() }
+                                    }
+                                } else null
                             } catch (_: Exception) {
                                 null
                             } finally {
+                                runCatching { dataSource?.close() }
                                 runCatching { retriever.release() }
                             }
                         }
@@ -383,14 +493,13 @@ class VaultStorageManager(private val context: Context) {
                     if (decoded != null) {
                         saveTierThumbnail(decoded, item.uuid, tier, encryptThumb, webpQuality)
                         decoded.recycle()
-                        existingTierThumbFile(item.uuid, tier)
+                        existingTierThumbInfo(item.uuid, tier)?.let { (f, enc) -> Triple(f, enc, tier) }
                     } else {
-                        bestAvailableSmallerTierFile(item.uuid)
+                        bestAvailableSmallerTierInfo(item.uuid)
                     }
                 } catch (_: Exception) {
-                    bestAvailableSmallerTierFile(item.uuid)
+                    bestAvailableSmallerTierInfo(item.uuid)
                 } finally {
-                    tempPlain?.delete()
                     tierLocks.remove(lockKey, mutex)
                 }
             }
@@ -404,8 +513,6 @@ class VaultStorageManager(private val context: Context) {
         encryptThumb: Boolean,
         quality: Int
     ) {
-        val target = tierThumbFile(uuid, tierPx, encryptThumb)
-        val tmp = File(thumbsDir, "${target.name}.tmp")
         val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Bitmap.CompressFormat.WEBP_LOSSY
         } else {
@@ -413,34 +520,112 @@ class VaultStorageManager(private val context: Context) {
             Bitmap.CompressFormat.WEBP
         }
         val clampedQuality = quality.coerceIn(75, 96)
-
-        if (encryptThumb) {
-            val baos = ByteArrayOutputStream()
-            bitmap.compress(format, clampedQuality, baos)
-            val encrypted = CryptoManager.encryptBytes(baos.toByteArray())
-            FileOutputStream(tmp).use { it.write(encrypted) }
-        } else {
-            FileOutputStream(tmp).use { fos ->
-                bitmap.compress(format, clampedQuality, fos)
-            }
-        }
-        if (!tmp.renameTo(target)) {
-            tmp.copyTo(target, overwrite = true)
-            tmp.delete()
-        }
+        val baos = ByteArrayOutputStream()
+        bitmap.compress(format, clampedQuality, baos)
+        fileAccess.writeThumbAtomic(
+            rawBytes = baos.toByteArray(),
+            uuid = uuid,
+            tierPx = tierPx,
+            encryptThumb = encryptThumb
+        )
     }
 
+    fun openThumbStream(file: File, encrypted: Boolean, uuid: String, tierPx: Int): InputStream =
+        fileAccess.openThumbInputStream(file, encrypted, uuid, tierPx)
+
     fun loadThumbnailBitmap(uuid: String): Bitmap? {
-        val found = bestAvailableSmallerTierFile(uuid) ?: return null
-        val (file, encrypted) = found
-        return if (encrypted) {
-            runCatching {
-                val decrypted = CryptoManager.decryptBytes(file.readBytes())
-                BitmapFactory.decodeByteArray(decrypted, 0, decrypted.size)
-            }.getOrNull()
-        } else {
-            BitmapFactory.decodeFile(file.absolutePath)
+        val found = bestAvailableSmallerTierInfo(uuid) ?: return null
+        val (file, encrypted, tierPx) = found
+        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        return runCatching {
+            openThumbStream(file, encrypted, uuid, tierPx).use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)
+            }
+        }.getOrNull()
+    }
+
+    private fun decodeTargetScaledViaAccess(
+        item: MediaItem,
+        targetMaxPx: Int,
+        exifOrientation: Int
+    ): Bitmap? {
+        val mode = fileAccess.effectiveStorageMode(item)
+        if (mode == StorageMode.AES) {
+            // Preserve unchanged AES decrypt path for encrypted files <= 96MB, temp file otherwise
+            val source = fileAccess.resolveExistingMediaFile(item) ?: return null
+            return if (CryptoManager.readPlainSize(source) <= 96L * 1024L * 1024L) {
+                val plainBytes = CryptoManager.decryptFileToBytes(source)
+                decodeTargetScaledBitmapFromBytes(plainBytes, targetMaxPx, exifOrientation)
+            } else {
+                val tmp = fileAccess.createOpaqueWorkTempFile("thm")
+                try {
+                    CryptoManager.decryptFileToTempFile(source, tmp)
+                    decodeTargetScaledBitmap(tmp, targetMaxPx, exifOrientation)
+                } finally {
+                    fileAccess.secureDeleteFile(tmp, true)
+                }
+            }
         }
+
+        // PLAIN / SHIELD: zero temp files, zero whole-file ByteArray via proxy FD or stream fallback
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val decodedByImageDecoder = runCatching {
+                val src = ImageDecoder.createSource {
+                    val pfd = fileAccess.openProxyFd(item)
+                        ?: throw java.io.IOException("Proxy FD unavailable")
+                    android.content.res.AssetFileDescriptor(
+                        pfd,
+                        0,
+                        android.content.res.AssetFileDescriptor.UNKNOWN_LENGTH
+                    )
+                }
+                ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    val origW = info.size.width
+                    val origH = info.size.height
+                    if (origW > 0 && origH > 0) {
+                        val ratio = minOf(targetMaxPx.toFloat() / origW, targetMaxPx.toFloat() / origH, 1f)
+                        val dstW = (origW * ratio).toInt().coerceAtLeast(1)
+                        val dstH = (origH * ratio).toInt().coerceAtLeast(1)
+                        decoder.setTargetSize(dstW, dstH)
+                    }
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            }.getOrNull()
+            if (decodedByImageDecoder != null) return decodedByImageDecoder
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        fileAccess.openProxyFd(item)?.use { pfd ->
+            BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, bounds)
+        } ?: fileAccess.openInputStream(item).use { s ->
+            BitmapFactory.decodeStream(s, null, bounds)
+        }
+        val rawW = bounds.outWidth
+        val rawH = bounds.outHeight
+        if (rawW <= 0 || rawH <= 0) return null
+
+        var inSampleSize = 1
+        if (rawH > targetMaxPx || rawW > targetMaxPx) {
+            val halfH = rawH / 2
+            val halfW = rawW / 2
+            while (halfH / inSampleSize >= targetMaxPx && halfW / inSampleSize >= targetMaxPx) {
+                inSampleSize *= 2
+            }
+        }
+        val decOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val sampled = fileAccess.openProxyFd(item)?.use { pfd ->
+            BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, decOpts)
+        } ?: fileAccess.openInputStream(item).use { s ->
+            BitmapFactory.decodeStream(s, null, decOpts)
+        } ?: return null
+
+        val rotated = applyExifRotation(sampled, exifOrientation)
+        val finalBmp = scaleDown(rotated, targetMaxPx)
+        if (finalBmp != rotated) rotated.recycle()
+        return finalBmp
     }
 
     private fun videoPosterTimestampUs(durationMs: Long): Long {
@@ -496,6 +681,46 @@ class VaultStorageManager(private val context: Context) {
         }
 
         val sampled = decodeSampledBitmap(file, targetMaxPx, targetMaxPx) ?: return null
+        val rotated = applyExifRotation(sampled, exifOrientation)
+        val finalBmp = scaleDown(rotated, targetMaxPx)
+        if (finalBmp != rotated) rotated.recycle()
+        return finalBmp
+    }
+
+    private fun decodeTargetScaledBitmapFromBytes(bytes: ByteArray, targetMaxPx: Int, exifOrientation: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val decoded = runCatching {
+                val src = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+                ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    val origW = info.size.width
+                    val origH = info.size.height
+                    if (origW > 0 && origH > 0) {
+                        val ratio = minOf(targetMaxPx.toFloat() / origW, targetMaxPx.toFloat() / origH, 1f)
+                        val dstW = (origW * ratio).toInt().coerceAtLeast(1)
+                        val dstH = (origH * ratio).toInt().coerceAtLeast(1)
+                        decoder.setTargetSize(dstW, dstH)
+                    }
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var inSampleSize = 1
+        if (bounds.outHeight > targetMaxPx || bounds.outWidth > targetMaxPx) {
+            val halfH = bounds.outHeight / 2
+            val halfW = bounds.outWidth / 2
+            while (halfH / inSampleSize >= targetMaxPx && halfW / inSampleSize >= targetMaxPx) {
+                inSampleSize *= 2
+            }
+        }
+        val opts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val sampled = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
         val rotated = applyExifRotation(sampled, exifOrientation)
         val finalBmp = scaleDown(rotated, targetMaxPx)
         if (finalBmp != rotated) rotated.recycle()
@@ -606,10 +831,6 @@ class VaultStorageManager(private val context: Context) {
             .getOrDefault(ExtractedPalette())
     }
 
-    /**
-     * Derives genuinely useful, non-redundant smart tags only (never junk property tags like
-     * "photo", "video", "portrait", "landscape", "raw", or color names).
-     */
     private fun deriveSmartTags(
         width: Int,
         height: Int,
@@ -636,8 +857,8 @@ class VaultStorageManager(private val context: Context) {
 
     fun computeSha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        val buf = ByteArray(256 * 1024)
-        FileInputStream(file).use { fis ->
+        val buf = ByteArray(128 * 1024)
+        file.inputStream().use { fis ->
             while (true) {
                 val read = fis.read(buf)
                 if (read <= 0) break
@@ -653,6 +874,11 @@ class VaultStorageManager(private val context: Context) {
         val RAW_EXTENSIONS = setOf("dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef")
         val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff", "ico", "svg", "jxl")
         val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "avi", "ts", "mpeg", "mpg", "flv", "wmv", "ogv")
+
+        fun pickTierPx(requestedPx: Int, maxTierPx: Int = 1536): Int {
+            val allowed = THUMB_TIERS.filter { it <= maxTierPx }.ifEmpty { listOf(160) }
+            return allowed.firstOrNull { it >= requestedPx } ?: allowed.last()
+        }
 
         fun extensionToMime(ext: String): String = when (ext.lowercase()) {
             "jpg", "jpeg" -> "image/jpeg"

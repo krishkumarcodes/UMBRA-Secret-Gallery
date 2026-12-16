@@ -1,9 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -61,16 +65,20 @@ fun FloatingGlassNav(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            .displayCutoutPadding()
             .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
+        val visDur = if (theme.reduceMotion) 0 else 180
         AnimatedVisibility(
             visible = visible,
-            enter = slideInVertically(initialOffsetY = { it * 2 }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it * 2 }) + fadeOut()
+            enter = slideInVertically(tween(visDur, easing = FastOutSlowInEasing)) { it * 2 } + fadeIn(tween(visDur)),
+            exit = slideOutVertically(tween(visDur, easing = FastOutSlowInEasing)) { it * 2 } + fadeOut(tween(visDur))
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GlassSurface(
@@ -91,10 +99,14 @@ fun FloatingGlassNav(
                             val selected = tab == currentTab
                             val slotWeight by animateFloatAsState(
                                 targetValue = if (selected) 1.75f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.8f,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
+                                animationSpec = if (theme.reduceMotion) {
+                                    tween(0)
+                                } else {
+                                    spring(
+                                        dampingRatio = 0.82f,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                },
                                 label = "nav_slot_${tab.name}"
                             )
                             val iconRes = when (tab) {

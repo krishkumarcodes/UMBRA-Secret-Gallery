@@ -1,0 +1,5 @@
+UMBRA v0.7.0 (build11):
+- Zero-lag PIN dial pad (draw-phase animations, synchronous rapid-tap handling) and instant off-thread PBKDF2 unlock
+- Dedicated cached geometric Lock Screen pattern (custom wallpapers render strictly inside the unlocked app, scrambled keypad unchanged)
+- Removed redundant per-item and per-album locks while keeping the main Vault PIN lock
+- R8 full mode, Baseline Profile, Room v3 FTS4 search & WAL, .umbra v2 SHA-256 backups, and async I/O & bitmap decoding

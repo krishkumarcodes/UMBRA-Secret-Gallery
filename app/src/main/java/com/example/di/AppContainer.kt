@@ -7,6 +7,7 @@ import com.example.data.prefs.VaultPreferences
 import com.example.data.vault.MediaExporter
 import com.example.data.vault.MediaImporter
 import com.example.data.vault.VaultRepository
+import com.example.data.vault.VaultShieldMigrator
 import com.example.data.vault.VaultStorageManager
 import com.example.data.vault.buildUmbraImageLoader
 
@@ -19,6 +20,9 @@ class AppContainer(context: Context) {
     val storageManager: VaultStorageManager by lazy { VaultStorageManager(appContext) }
     val mediaImporter: MediaImporter by lazy { MediaImporter(appContext, dao, storageManager, prefs) }
     val mediaExporter: MediaExporter by lazy { MediaExporter(appContext, dao, storageManager) }
+    val vaultShieldMigrator: VaultShieldMigrator by lazy {
+        VaultShieldMigrator(dao, storageManager.fileAccess, storageManager, prefs)
+    }
     val repository: VaultRepository by lazy {
         VaultRepository(appContext, dao, storageManager, prefs, mediaImporter, mediaExporter)
     }

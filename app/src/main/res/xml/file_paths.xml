@@ -2,5 +2,4 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="vault_share_cache" path="share_temp/" />
     <cache-path name="vault_camera_cache" path="camera_temp/" />
-    <files-path name="vault_exports" path="vault/exports/" />
 </paths>

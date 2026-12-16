@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,12 +36,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -48,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -58,32 +62,40 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
 import com.example.BuildConfig
-import com.example.UmbraApplication
 import com.example.data.db.AlbumWithStats
 import com.example.data.db.MediaItem
+import com.example.data.db.StorageMode
 import com.example.data.prefs.BackgroundMode
 import com.example.data.prefs.DisguiseMode
 import com.example.data.prefs.GridViewMode
 import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.ThumbnailQualityTier
 import com.example.data.prefs.VaultSettings
+import com.example.data.security.DeviceSecurityReport
+import com.example.data.vault.MigrationProgressState
 import com.example.data.vault.VaultThumbKey
 import com.example.ui.components.AppChip
 import com.example.ui.components.AppCircleButton
 import com.example.ui.components.AppSurface
 import com.example.ui.components.AppSurfaceTone
+import com.example.ui.components.DisableSensitiveFieldFeatures
 import com.example.ui.components.FormatUtils
 import com.example.ui.components.OverlayDialog
 import com.example.ui.components.PhIcon
@@ -94,9 +106,12 @@ import com.example.ui.components.UmbraIcons
 import com.example.ui.components.UmbraPinFlowDialog
 import com.example.ui.components.UmbraSliderRow
 import com.example.ui.components.UmbraSwitch
+import com.example.ui.components.sensitivePinKeyboardOptions
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.UmbraColors
 import com.example.ui.theme.UmbraTextStyles
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class SettingsSection(
@@ -120,11 +135,17 @@ fun VaultAndSettingsScreen(
     albumCount: Int,
     totalStorageBytes: Long,
     thumbCacheBytes: Long,
+    freeDeviceBytes: Long = 0L,
     allMedia: List<MediaItem>,
     albums: List<AlbumWithStats>,
     thumbVersion: Int = 0,
+    migrationState: MigrationProgressState = MigrationProgressState(),
+    deviceSecurityReport: DeviceSecurityReport = DeviceSecurityReport(false, false, false),
     initialExpandedSection: SettingsSection? = null,
     settingsNavNonce: Long = 0L,
+    vaultSubpageResetNonce: Int = 0,
+    scrollToTopNonce: Int = 0,
+    onHasSubpageChange: (Boolean) -> Unit = {},
     onModalStateChange: (Boolean) -> Unit = {},
     onImportClick: () -> Unit,
     onUpdateProfile: (String, String) -> Unit,
@@ -135,7 +156,10 @@ fun VaultAndSettingsScreen(
     onSetAutoLock: (Long) -> Unit,
     onSetFlagSecure: (Boolean) -> Unit,
     onSetDisguise: (DisguiseMode) -> Unit,
+    onToggleShieldStorage: (Boolean) -> Unit = {},
     onToggleEncryptAtRest: (Boolean) -> Unit,
+    onSetSecureDelete: (Boolean) -> Unit = {},
+    onDismissDeviceWarning: () -> Unit = {},
     onSetSecureCache: (Boolean) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetBackgroundMode: (BackgroundMode) -> Unit,
@@ -149,7 +173,7 @@ fun VaultAndSettingsScreen(
     onSetReduceMotion: (Boolean) -> Unit,
     onSetDefaultViewerFill: (Boolean) -> Unit = {},
     onSetHapticsEnabled: (Boolean) -> Unit = {},
-    onSetPreviewOnLongPress: (Boolean) -> Unit = {},
+    onResetFirstUseTips: () -> Unit = {},
     onSetAutoPromptDelete: (Boolean) -> Unit,
     onSetSkipDuplicates: (Boolean) -> Unit,
     onSetStripLocation: (Boolean) -> Unit,
@@ -168,15 +192,13 @@ fun VaultAndSettingsScreen(
     onResetVault: () -> Unit
 ) {
     val theme = LocalUmbraTheme.current
-    val context = LocalContext.current
-    val storage = remember(context) {
-        (context.applicationContext as UmbraApplication).container.storageManager
-    }
 
     var activeSection by remember(initialExpandedSection) { mutableStateOf(initialExpandedSection) }
     var showEditProfile by remember { mutableStateOf(false) }
     var activePinFlowMode by remember { mutableStateOf<PinFlowMode?>(null) }
     var pendingEncryptConfirm by remember { mutableStateOf<Boolean?>(null) }
+    var pendingShieldDisableConfirm by remember { mutableStateOf(false) }
+    var showProtectionLearnMore by remember { mutableStateOf(false) }
     var showBackupPassDialog by remember { mutableStateOf<Boolean?>(null) }
     var pendingBackupUri by remember { mutableStateOf<Uri?>(null) }
     var showChangelog by remember { mutableStateOf(false) }
@@ -184,6 +206,7 @@ fun VaultAndSettingsScreen(
     var showVaultBgPicker by remember { mutableStateOf(false) }
 
     val anyModalOpen = showEditProfile || activePinFlowMode != null || pendingEncryptConfirm != null ||
+        pendingShieldDisableConfirm || showProtectionLearnMore ||
         showBackupPassDialog != null || showChangelog || showResetConfirm || showVaultBgPicker
     LaunchedEffect(anyModalOpen) {
         onModalStateChange(anyModalOpen)
@@ -211,8 +234,16 @@ fun VaultAndSettingsScreen(
         }
     }
 
+    LaunchedEffect(activeSection) {
+        onHasSubpageChange(activeSection != null)
+    }
+
     LaunchedEffect(initialExpandedSection, settingsNavNonce) {
         if (initialExpandedSection != null) activeSection = initialExpandedSection
+    }
+
+    LaunchedEffect(vaultSubpageResetNonce) {
+        if (vaultSubpageResetNonce > 0) activeSection = null
     }
 
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -221,11 +252,64 @@ fun VaultAndSettingsScreen(
     if (activeSection != null) {
         val currentSec = activeSection!!
         BackHandler { activeSection = null }
+        val subpageListState = rememberLazyListState()
+        LaunchedEffect(currentSec) {
+            subpageListState.scrollToItem(0)
+        }
+        LaunchedEffect(scrollToTopNonce) {
+            if (scrollToTopNonce <= 0) return@LaunchedEffect
+            if (theme.reduceMotion) {
+                subpageListState.scrollToItem(0)
+            } else {
+                subpageListState.animateScrollToItem(0)
+            }
+        }
+
+        val sectionHeroSummary = remember(
+            currentSec,
+            settings,
+            totalStorageBytes,
+            thumbCacheBytes,
+            photoCount,
+            videoCount
+        ) {
+            when (currentSec) {
+                SettingsSection.SECURITY -> {
+                    val pinText = if (settings.pinEnabled) "PIN on" else "PIN off"
+                    val storageText = when {
+                        settings.encryptFilesAtRest -> "AES-256-GCM on"
+                        settings.shieldStorageEnabled -> "Shield on"
+                        else -> "Standard storage"
+                    }
+                    "$pinText · $storageText"
+                }
+                SettingsSection.APPEARANCE -> {
+                    val themeLbl = settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }
+                    val bgLbl = if (settings.backgroundMode == BackgroundMode.CUSTOM_IMAGE) "Custom background" else "Ambient glow"
+                    "$themeLbl theme · $bgLbl"
+                }
+                SettingsSection.STORAGE -> {
+                    "${FormatUtils.formatBytes(totalStorageBytes)} stored · ${FormatUtils.formatBytes(thumbCacheBytes)} cache"
+                }
+                SettingsSection.BACKUP -> {
+                    "${FormatUtils.formatCount(photoCount + videoCount)} vault items ready for offline backup"
+                }
+                SettingsSection.PLAYBACK -> {
+                    "${settings.defaultPlaybackSpeed}x speed · ${if (settings.hardwareDecoding) "Hardware decode" else "Software decode"}"
+                }
+                SettingsSection.ABOUT -> {
+                    "v${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TAG}) · 100% offline"
+                }
+            }
+        }
 
         LazyColumn(
+            state = subpageListState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .statusBarsPadding()
+                .displayCutoutPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = listBottomPad),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -233,6 +317,7 @@ fun VaultAndSettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 680.dp)
                         .height(56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -252,16 +337,78 @@ fun VaultAndSettingsScreen(
                 }
             }
 
+            // UI Upgrade #5: Compact hero header at top of each settings page
             item {
+                AppSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    tone = AppSurfaceTone.SURFACE,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 680.dp)
+                        .testTag("settings_hero_${currentSec.name.lowercase()}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        AppSurface(
+                            shape = CircleShape,
+                            tone = AppSurfaceTone.RAISED,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            PhIcon(
+                                resId = currentSec.iconRes,
+                                contentDescription = currentSec.title,
+                                tint = theme.textPrimary,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(24.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = currentSec.title,
+                                style = UmbraTextStyles.TitleM,
+                                color = theme.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = sectionHeroSummary,
+                                style = UmbraTextStyles.BodyM,
+                                color = theme.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Box(modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)) {
                 when (currentSec) {
                     SettingsSection.SECURITY -> SecuritySettingsPage(
                         settings = settings,
+                        migrationState = migrationState,
+                        deviceSecurityReport = deviceSecurityReport,
+                        onDismissDeviceWarning = onDismissDeviceWarning,
                         onSetPinClick = { activePinFlowMode = PinFlowMode.SET_PIN },
                         onChangePinClick = { activePinFlowMode = PinFlowMode.CHANGE_PIN },
                         onTurnOffPinClick = { activePinFlowMode = PinFlowMode.TURN_OFF_PIN },
                         onSetAutoLock = onSetAutoLock,
                         onSetFlagSecure = onSetFlagSecure,
                         onSetDisguise = onSetDisguise,
+                        onRequestToggleShield = { enable ->
+                            if (!enable && !settings.encryptFilesAtRest && allMedia.isNotEmpty()) {
+                                pendingShieldDisableConfirm = true
+                            } else {
+                                onToggleShieldStorage(enable)
+                            }
+                        },
                         onRequestToggleEncryptAtRest = { enable ->
                             if (allMedia.isNotEmpty()) {
                                 pendingEncryptConfirm = enable
@@ -269,6 +416,8 @@ fun VaultAndSettingsScreen(
                                 onToggleEncryptAtRest(enable)
                             }
                         },
+                        onSetSecureDelete = onSetSecureDelete,
+                        onOpenLearnMore = { showProtectionLearnMore = true },
                         onSetSecureCache = onSetSecureCache
                     )
 
@@ -288,14 +437,14 @@ fun VaultAndSettingsScreen(
                         onSetReduceMotion = onSetReduceMotion,
                         onSetDefaultViewerFill = onSetDefaultViewerFill,
                         onSetHapticsEnabled = onSetHapticsEnabled,
-                        onSetPreviewOnLongPress = onSetPreviewOnLongPress
+                        onResetFirstUseTips = onResetFirstUseTips
                     )
 
                     SettingsSection.STORAGE -> StorageSettingsPage(
                         settings = settings,
                         totalStorageBytes = totalStorageBytes,
                         thumbCacheBytes = thumbCacheBytes,
-                        freeDeviceBytes = storage.availableInternalBytes(),
+                        freeDeviceBytes = freeDeviceBytes,
                         albums = albums,
                         onSetAutoPromptDelete = onSetAutoPromptDelete,
                         onSetSkipDuplicates = onSetSkipDuplicates,
@@ -330,6 +479,7 @@ fun VaultAndSettingsScreen(
                         onRequestReset = { showResetConfirm = true }
                     )
                 }
+                }
             }
         }
     } else {
@@ -337,28 +487,68 @@ fun VaultAndSettingsScreen(
             allMedia.find { it.id == settings.profileHeaderMediaId }
         }
         val squircle = remember { SquircleShape() }
+        val vaultListState = rememberLazyListState()
+        LaunchedEffect(scrollToTopNonce) {
+            if (scrollToTopNonce <= 0) return@LaunchedEffect
+            if (theme.reduceMotion) {
+                vaultListState.scrollToItem(0)
+            } else {
+                vaultListState.animateScrollToItem(0)
+            }
+        }
+        val collapseRangePx = with(LocalDensity.current) { 56.dp.toPx() }
+        val titleCollapseFraction by remember(collapseRangePx) {
+            derivedStateOf {
+                if (vaultListState.firstVisibleItemIndex > 0) 1f
+                else (vaultListState.firstVisibleItemScrollOffset / collapseRangePx).coerceIn(0f, 1f)
+            }
+        }
 
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = listBottomPad),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .statusBarsPadding()
+                .displayCutoutPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            item {
+            // UI Upgrade #1: Collapsing large title 40sp -> 22sp via GPU graphicsLayer
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .padding(horizontal = 20.dp)
+                    .height(52.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
                 Text(
                     text = "Vault",
                     style = UmbraTextStyles.PageTitleSerif,
-                    color = theme.textPrimary
+                    color = theme.textPrimary,
+                    modifier = Modifier.graphicsLayer {
+                        val frac = titleCollapseFraction
+                        val scale = 1f - (1f - 22f / 40f) * frac
+                        scaleX = scale
+                        scaleY = scale
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        translationY = 4f * (1f - frac)
+                    }
                 )
             }
+
+            LazyColumn(
+                state = vaultListState,
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = listBottomPad),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
 
             // Profile Card
             item {
                 AppSurface(
                     shape = RoundedCornerShape(28.dp),
                     tone = AppSurfaceTone.SURFACE,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Row(
@@ -494,28 +684,28 @@ fun VaultAndSettingsScreen(
                 }
             }
 
-            // Inset-Grouped Settings Container (28dp duotone icons inside 44dp circular tiles)
+            // Inset-Grouped Settings Container (36dp icon tiles, crisp 1-line subtitles per §8)
             item {
                 AppSurface(
                     shape = RoundedCornerShape(24.dp),
                     tone = AppSurfaceTone.SURFACE,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         SettingsSection.entries.forEachIndexed { index, section ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(72.dp)
+                                    .height(68.dp)
                                     .clickable { activeSection = section }
                                     .padding(horizontal = 16.dp)
                                     .testTag("settings_card_${section.name.lowercase()}"),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 AppSurface(
-                                    shape = CircleShape,
+                                    shape = squircle,
                                     tone = AppSurfaceTone.RAISED,
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(36.dp)
                                 ) {
                                     PhIcon(
                                         resId = section.iconRes,
@@ -523,7 +713,7 @@ fun VaultAndSettingsScreen(
                                         tint = theme.textPrimary,
                                         modifier = Modifier
                                             .align(Alignment.Center)
-                                            .size(28.dp)
+                                            .size(20.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(14.dp))
@@ -554,13 +744,14 @@ fun VaultAndSettingsScreen(
                                 HorizontalDivider(
                                     color = theme.hairline,
                                     thickness = 1.dp,
-                                    modifier = Modifier.padding(start = 74.dp)
+                                    modifier = Modifier.padding(start = 66.dp)
                                 )
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 
@@ -725,37 +916,24 @@ fun VaultAndSettingsScreen(
                     color = theme.textSecondary
                 )
             }
-            OutlinedTextField(
-                value = pass,
-                onValueChange = { pass = it; validationError = null },
-                label = { Text("Backup passphrase") },
-                singleLine = true,
-                visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { showPass = !showPass }) {
-                        PhIcon(
-                            resId = if (showPass) UmbraIcons.EyeSlash else UmbraIcons.Eye,
-                            contentDescription = if (showPass) "Hide passphrase" else "Show passphrase",
-                            tint = theme.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = theme.textPrimary,
-                    unfocusedTextColor = theme.textPrimary,
-                    focusedBorderColor = theme.accent,
-                    unfocusedBorderColor = theme.hairline
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (isExport) {
+            DisableSensitiveFieldFeatures {
                 OutlinedTextField(
-                    value = confirmPass,
-                    onValueChange = { confirmPass = it; validationError = null },
-                    label = { Text("Confirm passphrase") },
+                    value = pass,
+                    onValueChange = { pass = it; validationError = null },
+                    label = { Text("Backup passphrase") },
                     singleLine = true,
+                    keyboardOptions = sensitivePinKeyboardOptions(KeyboardType.Password),
                     visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPass = !showPass }) {
+                            PhIcon(
+                                resId = if (showPass) UmbraIcons.EyeSlash else UmbraIcons.Eye,
+                                contentDescription = if (showPass) "Hide passphrase" else "Show passphrase",
+                                tint = theme.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = theme.textPrimary,
                         unfocusedTextColor = theme.textPrimary,
@@ -764,6 +942,23 @@ fun VaultAndSettingsScreen(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (isExport) {
+                    OutlinedTextField(
+                        value = confirmPass,
+                        onValueChange = { confirmPass = it; validationError = null },
+                        label = { Text("Confirm passphrase") },
+                        singleLine = true,
+                        keyboardOptions = sensitivePinKeyboardOptions(KeyboardType.Password),
+                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = theme.textPrimary,
+                            unfocusedTextColor = theme.textPrimary,
+                            focusedBorderColor = theme.accent,
+                            unfocusedBorderColor = theme.hairline
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
             validationError?.let { err ->
                 Text(err, style = UmbraTextStyles.Caption, color = UmbraColors.Destructive)
@@ -840,13 +1035,56 @@ fun VaultAndSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "v0.5.3 (${BuildConfig.BUILD_TAG})\n" +
+                    text = "v0.9.0 (${BuildConfig.BUILD_TAG})\n" +
+                        "• Frozen immutable viewer ID snapshot with key(mediaId) pages and settledPage tracking — eliminates shuffling during swipes, favorites, imports, or deletions\n" +
+                        "• Rebuilt Half/Full Overview panel with 1:1 finger swipe-up from photo, handle pill, quick Favorite/Tag/Delete actions & date-grouped 4-column jump grid (dial slider removed)\n" +
+                        "• Unified TabNavigationController: tapping any bottom tab from anywhere closes overlays, exits selection, pops nested routes & jumps cleanly to the tab root (120ms crossfade, no swipe)\n" +
+                        "• Cohesive grid gesture state machine: 280ms hold to peek + 14dp drag to enter range selection (no toggle needed) with 16dp/28dp edge guards\n" +
+                        "• Zero storage, media, camera, or internet permissions in manifest + build-time verification\n" +
+                        "• ViewModel-backed accent/case-insensitive AND/OR Search & Filters + full UI token upgrade across Home, Gallery, Albums, Vault & sheets",
+                    style = UmbraTextStyles.BodyM,
+                    color = theme.textPrimary
+                )
+                HorizontalDivider(color = theme.hairline)
+                Text(
+                    text = "v0.8.0 (build12)\n" +
+                        "• Shield storage (default ON): opaque 32-hex filenames in two-level sharded no-backup folders, owner-only 0600/0700 permissions, .nomedia & counter-based SplitMix64 header scrambling with zero extra RAM\n" +
+                        "• Central VaultFileAccess layer across images, tiled zoom, EXIF, Media3 video, thumbnails, editor, compare, slideshow, share, export & backups\n" +
+                        "• Atomic resumable background storage migrator + best-effort Secure delete (64KB random overwrite, truncate, sync)\n" +
+                        "• Extra hardening: tapjacking/overlay blocking on PIN/Details/Location, API 33+ locked recents concealment, private lock-screen notifications, PIN autofill/clipboard disabled & inline device warning\n" +
+                        "• UI polish: collapsing 40sp->22sp titles, stacked album covers & collapsible album hero, 5 illustrated empty states, refined video pills, compact settings hero headers, first-use tips & crisp Home hero",
+                    style = UmbraTextStyles.BodyM,
+                    color = theme.textSecondary
+                )
+                HorizontalDivider(color = theme.hairline)
+                Text(
+                    text = "v0.7.0 (build11)\n" +
+                        "• Zero-lag PIN keypad (draw-phase animations, synchronous rapid-tap input) & instant off-thread PBKDF2 unlock\n" +
+                        "• Dedicated cached geometric Lock Screen pattern (custom wallpapers appear inside the unlocked app only; scrambled 0–9 keypad unchanged)\n" +
+                        "• Streamlined locking: removed redundant per-item and per-album locks while keeping the primary Vault PIN lock\n" +
+                        "• R8 full mode, Baseline Profile, Room v3 FTS4 search + WAL, hardened .umbra v2 SHA-256 backups, async storage/bitmap I/O & Porcelain contrast polish",
+                    style = UmbraTextStyles.BodyM,
+                    color = theme.textSecondary
+                )
+                HorizontalDivider(color = theme.hairline)
+                Text(
+                    text = "v0.6.0 (build10)\n" +
+                        "• Unified Hold-to-Peek + Hold-and-Drag selection across all grids (Gallery, Albums, Smart Collections, Search, Recent, Trash), with edge auto-scroll, Timeline group toggle, circular selection dock + round Delete, Undo Trash & >1.2× responsive action menus\n" +
+                        "• Original-quality image pipeline (screen-fit exact decode + tiled region decoding above 1.2× zoom, wide-gamut ColorSpace preservation, ARGB_8888 92%-WebP thumbnail tiers + lazy background upgrade)\n" +
+                        "• Polished Timeline Dial slider (no overlap/clipping, 44dp+ touch targets, instant preview bubble) & Preview card (88%×68% viewport fit, info capsule, zero blur)\n" +
+                        "• Redesigned edge-to-edge Photo Editor (top bar, flexible canvas, hold-to-compare, Crop/Adjust/Filters+intensity/Rotate panels, 64dp circular dock + Reset, full-resolution lossless/JPEG-95 Save sheet)",
+                    style = UmbraTextStyles.BodyM,
+                    color = theme.textSecondary
+                )
+                HorizontalDivider(color = theme.hairline)
+                Text(
+                    text = "v0.5.3 (build9)\n" +
                         "• Hold-and-drag range selection across Gallery (Grid, Masonry, Timeline), Album detail, Search & Trash with automatic edge scrolling — seamlessly coexists with Hold-to-Peek\n" +
                         "• Native original-quality photo rendering (Coil ORIGINAL + ARGB_8888, up to 3072px base & 2560px zoomed tiles) and >=90–92% high-resolution grid/peek thumbnails\n" +
                         "• Redesigned tabbed darkroom Photo Editor (Adjust, Filters with live previews, Crop) with unclipped padded crop handles & aspect-locked dragging\n" +
                         "• Enhanced Timeline Dial slider (32-bar progress strip & grab handle on all screen sizes, 48dp step buttons, 768px preview bubble) and unclipped UmbraSlider",
                     style = UmbraTextStyles.BodyM,
-                    color = theme.textPrimary
+                    color = theme.textSecondary
                 )
                 HorizontalDivider(color = theme.hairline)
                 Text(
@@ -946,28 +1184,342 @@ fun VaultAndSettingsScreen(
             }
         }
     }
+
+    if (pendingShieldDisableConfirm) {
+        SettingsModalDialog(
+            key = "settings_shield_disable_confirm",
+            onDismiss = { pendingShieldDisableConfirm = false }
+        ) {
+            Text(
+                text = "Turn off Shield storage?",
+                style = UmbraTextStyles.TitleM,
+                color = theme.textPrimary
+            )
+            Text(
+                text = "This lowers storage protection and migrates existing files back to standard plain private files in the background.",
+                style = UmbraTextStyles.BodyM,
+                color = theme.textSecondary
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { pendingShieldDisableConfirm = false }) {
+                    Text("Keep Shield", color = theme.textSecondary)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                PrimaryPillButton("Turn off") {
+                    pendingShieldDisableConfirm = false
+                    onToggleShieldStorage(false)
+                }
+            }
+        }
+    }
+
+    if (showProtectionLearnMore) {
+        SettingsModalDialog(
+            key = "settings_protection_learn_more",
+            onDismiss = { showProtectionLearnMore = false }
+        ) {
+            Text(
+                text = "How Storage protection works",
+                style = UmbraTextStyles.TitleM,
+                color = theme.textPrimary
+            )
+            Column(
+                modifier = Modifier
+                    .height(270.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Standard\nFiles stay inside Android's private app storage without extensions, but keep readable file headers.",
+                    style = UmbraTextStyles.BodyM,
+                    color = theme.textSecondary
+                )
+                HorizontalDivider(color = theme.hairline)
+                Text(
+                    text = "Shield (default)\nShield is fast obfuscation, not encryption. Each file gets a random opaque name in sharded no-backup folders and its first 64 KB header is scrambled on the fly. This stops casual inspection, media scanners, file managers, file-type detection, and cloud backups with virtually zero memory or speed cost.",
+                    style = UmbraTextStyles.BodyM,
+                    color = theme.textPrimary
+                )
+                HorizontalDivider(color = theme.hairline)
+                Text(
+                    text = "Encrypt files (AES-256-GCM)\nOptional cryptographic protection. Shield does not protect against someone with root or full device access; only Encrypt files helps there. Opening large encrypted files takes more time and memory.",
+                    style = UmbraTextStyles.BodyM,
+                    color = theme.textSecondary
+                )
+                HorizontalDivider(color = theme.hairline)
+                Text(
+                    text = "Secure delete\nOverwrites file headers with random bytes and truncates to zero length before deleting. Note: flash storage (UFS/SSD) wear-leveling means deleted data blocks can remain briefly until reclaimed; turn on Encrypt files for full protection.",
+                    style = UmbraTextStyles.BodyM,
+                    color = theme.textSecondary
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                PrimaryPillButton("Got it") { showProtectionLearnMore = false }
+            }
+        }
+    }
 }
 
 @Composable
 private fun SecuritySettingsPage(
     settings: VaultSettings,
+    migrationState: MigrationProgressState,
+    deviceSecurityReport: DeviceSecurityReport,
+    onDismissDeviceWarning: () -> Unit,
     onSetPinClick: () -> Unit,
     onChangePinClick: () -> Unit,
     onTurnOffPinClick: () -> Unit,
     onSetAutoLock: (Long) -> Unit,
     onSetFlagSecure: (Boolean) -> Unit,
     onSetDisguise: (DisguiseMode) -> Unit,
+    onRequestToggleShield: (Boolean) -> Unit,
     onRequestToggleEncryptAtRest: (Boolean) -> Unit,
+    onSetSecureDelete: (Boolean) -> Unit,
+    onOpenLearnMore: () -> Unit,
     onSetSecureCache: (Boolean) -> Unit
 ) {
     val theme = LocalUmbraTheme.current
+    val protectionLevel = when {
+        settings.encryptFilesAtRest -> 3
+        settings.shieldStorageEnabled -> 2
+        else -> 1
+    }
+    val protectionChipLabel = when (protectionLevel) {
+        3 -> "Encrypted"
+        2 -> "Shield"
+        else -> "Standard"
+    }
+    val protectionSummary = when (protectionLevel) {
+        3 -> "Full AES-256-GCM file encryption active for media at rest."
+        2 -> "Opaque sharded files and scrambled headers active with zero slowdown."
+        else -> "Private app storage without header scrambling or encryption."
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Non-blocking inline device warning when root / test-keys / debugger / debuggable is detected
+        if (deviceSecurityReport.shouldShowWarning && !settings.deviceWarningDismissed) {
+            AppSurface(
+                shape = RoundedCornerShape(24.dp),
+                tone = AppSurfaceTone.SURFACE,
+                borderColorOverride = UmbraColors.Destructive.copy(alpha = 0.35f),
+                modifier = Modifier.testTag("device_security_warning_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SettingLeadingIconTile(
+                            iconRes = UmbraIcons.Warning,
+                            tint = UmbraColors.Destructive
+                        )
+                        Text(
+                            text = "This device looks modified. Shield protects against other apps, not against someone with full device access. Turn on Encrypt files for stronger protection.",
+                            style = UmbraTextStyles.BodyM,
+                            color = theme.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = onDismissDeviceWarning) {
+                            Text("Dismiss", color = theme.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        // New "Storage protection" group at top of Security & lock
+        AppSurface(
+            shape = RoundedCornerShape(24.dp),
+            tone = AppSurfaceTone.SURFACE,
+            modifier = Modifier.testTag("storage_protection_group")
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // 1. Protection card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AppSurface(
+                            shape = CircleShape,
+                            tone = AppSurfaceTone.RAISED,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            PhIcon(
+                                resId = UmbraIcons.ShieldCheckDuotone,
+                                contentDescription = "Storage protection",
+                                tint = theme.textPrimary,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(24.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Storage protection",
+                                    style = UmbraTextStyles.BodyLSemiBold,
+                                    color = theme.textPrimary
+                                )
+                                AppSurface(
+                                    shape = CircleShape,
+                                    tone = AppSurfaceTone.RAISED,
+                                    modifier = Modifier.testTag("storage_protection_chip")
+                                ) {
+                                    Text(
+                                        text = protectionChipLabel,
+                                        style = UmbraTextStyles.Caption,
+                                        color = theme.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = protectionSummary,
+                                style = UmbraTextStyles.BodyM,
+                                color = theme.textSecondary
+                            )
+                        }
+                    }
+
+                    // 3-segment level meter (filled up to current level, muted gray after)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        repeat(3) { idx ->
+                            val filled = idx < protectionLevel
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (filled) theme.textPrimary else theme.textTertiary.copy(alpha = 0.28f)
+                                    )
+                            )
+                        }
+                    }
+
+                    // Live background migration status + thin progress bar
+                    if (migrationState.isRunning && migrationState.total > 0) {
+                        val targetNoun = if (migrationState.targetMode == StorageMode.PLAIN) "Updating" else "Protecting"
+                        val frac = (migrationState.processed.toFloat() / migrationState.total.toFloat()).coerceIn(0f, 1f)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "$targetNoun ${FormatUtils.formatCount(migrationState.processed)} of ${FormatUtils.formatCount(migrationState.total)} files",
+                                style = UmbraTextStyles.NumeralsTabularM,
+                                color = theme.textSecondary
+                            )
+                            LinearProgressIndicator(
+                                progress = { frac },
+                                color = theme.textPrimary,
+                                trackColor = theme.hairline,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                            )
+                        }
+                    } else if (!migrationState.errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = migrationState.errorMessage,
+                            style = UmbraTextStyles.Caption,
+                            color = UmbraColors.Destructive
+                        )
+                    } else if ((migrationState.lastIntegrityReport?.missingFiles ?: 0) > 0) {
+                        val missing = migrationState.lastIntegrityReport?.missingFiles ?: 0
+                        Text(
+                            text = "Integrity notice: $missing vault file(s) missing on disk",
+                            style = UmbraTextStyles.Caption,
+                            color = UmbraColors.Destructive
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
+                GroupedSwitchRow(
+                    title = "Shield storage",
+                    subtitle = "Random file names and scrambled headers so other apps and scanners can't recognize your media. Fast, no extra memory.",
+                    checked = settings.shieldStorageEnabled,
+                    iconRes = UmbraIcons.Shield,
+                    onCheckedChange = onRequestToggleShield,
+                    testTag = "shield_storage_switch"
+                )
+                HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
+                GroupedSwitchRow(
+                    title = "Encrypt files (AES-256-GCM)",
+                    subtitle = "Strongest protection. Opening large files takes more time and memory.",
+                    checked = settings.encryptFilesAtRest,
+                    iconRes = UmbraIcons.ShieldCheck,
+                    onCheckedChange = onRequestToggleEncryptAtRest,
+                    testTag = "encrypt_files_switch"
+                )
+                HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
+                GroupedSwitchRow(
+                    title = "Secure delete",
+                    subtitle = "Overwrites file headers before deleting.",
+                    checked = settings.secureDeleteEnabled,
+                    iconRes = UmbraIcons.Trash,
+                    onCheckedChange = onSetSecureDelete,
+                    testTag = "secure_delete_switch"
+                )
+                HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenLearnMore)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("storage_protection_learn_more"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SettingLeadingIconTile(iconRes = UmbraIcons.Info)
+                        Text(
+                            text = "Learn more",
+                            style = UmbraTextStyles.BodyLSemiBold,
+                            color = theme.textPrimary
+                        )
+                    }
+                    PhIcon(
+                        resId = UmbraIcons.CaretRight,
+                        contentDescription = null,
+                        tint = theme.textTertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
         AppSurface(shape = RoundedCornerShape(24.dp), tone = AppSurfaceTone.SURFACE) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (!settings.pinEnabled) {
                     GroupedActionRow(
                         title = "Set PIN",
-                        subtitle = "Protect UMBRA with a scrambled 4 or 6-digit dial",
+                        subtitle = "Protect UMBRA with a scrambled 4 or 6-digit keypad",
                         actionLabel = "Set PIN",
                         iconRes = UmbraIcons.LockKey,
                         onClick = onSetPinClick
@@ -1000,14 +1552,6 @@ private fun SecuritySettingsPage(
                 )
                 HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
                 GroupedSwitchRow(
-                    title = "Encrypt files (AES-256-GCM)",
-                    subtitle = "Encrypts media stored in vault storage",
-                    checked = settings.encryptFilesAtRest,
-                    iconRes = UmbraIcons.ShieldCheck,
-                    onCheckedChange = onRequestToggleEncryptAtRest
-                )
-                HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
-                GroupedSwitchRow(
                     title = "Secure thumbnail cache",
                     subtitle = "Clears cached thumbnails whenever UMBRA locks",
                     checked = settings.secureCache,
@@ -1020,6 +1564,11 @@ private fun SecuritySettingsPage(
         AppSurface(shape = RoundedCornerShape(24.dp), tone = AppSurfaceTone.SURFACE) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SettingHeaderWithIcon(iconRes = UmbraIcons.Clock, title = "Auto-lock delay")
+                Text(
+                    text = "Locks the vault automatically after leaving UMBRA.",
+                    style = UmbraTextStyles.Caption,
+                    color = theme.textSecondary
+                )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val delays = listOf(0L to "Immediate", 15_000L to "15s", 60_000L to "1m", 300_000L to "5m")
                     items(delays) { (ms, lbl) ->
@@ -1059,7 +1608,7 @@ private fun AppearanceSettingsPage(
     onSetReduceMotion: (Boolean) -> Unit,
     onSetDefaultViewerFill: (Boolean) -> Unit,
     onSetHapticsEnabled: (Boolean) -> Unit,
-    onSetPreviewOnLongPress: (Boolean) -> Unit
+    onResetFirstUseTips: () -> Unit
 ) {
     val theme = LocalUmbraTheme.current
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1095,9 +1644,27 @@ private fun AppearanceSettingsPage(
                     item { AppChip("Reset", false, onResetBackground) }
                 }
 
-                if (settings.customBackgroundPath.isNotBlank() && File(settings.customBackgroundPath).exists()) {
+                if (settings.customBackgroundPath.isNotBlank()) {
                     val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, settings.customBackgroundPath) {
-                        value = runCatching { BitmapFactory.decodeFile(settings.customBackgroundPath) }.getOrNull()
+                        value = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val path = settings.customBackgroundPath
+                                val file = File(path)
+                                if (!file.exists()) return@runCatching null
+                                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeFile(path, opts)
+                                val maxDim = maxOf(opts.outWidth, opts.outHeight)
+                                val sample = if (maxDim > 800) {
+                                    var s = 1
+                                    while (maxDim / (s * 2) >= 400) s *= 2
+                                    s
+                                } else 1
+                                BitmapFactory.Options().apply {
+                                    inSampleSize = sample
+                                    inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                                }.let { BitmapFactory.decodeFile(path, it) }
+                            }.getOrNull()
+                        }
                     }
                     bitmap?.let { bmp ->
                         val dimAlpha = if (theme.isDark) {
@@ -1221,20 +1788,19 @@ private fun AppearanceSettingsPage(
                 HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
                 GroupedSwitchRow(
                     title = "Haptic feedback",
-                    subtitle = "Dial ticks, keypad taps, heart pop & edges",
+                    subtitle = "Keypad taps, heart pop, hold preview & edges",
                     checked = settings.hapticsEnabled,
                     onCheckedChange = onSetHapticsEnabled,
                     iconRes = UmbraIcons.Vibrate,
                     testTag = "haptics_enabled_switch"
                 )
                 HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
-                GroupedSwitchRow(
-                    title = "Preview on long-press",
-                    subtitle = "Hold a thumbnail in any grid to peek",
-                    checked = settings.previewOnLongPress,
-                    onCheckedChange = onSetPreviewOnLongPress,
-                    iconRes = UmbraIcons.Eye,
-                    testTag = "preview_long_press_switch"
+                GroupedActionRow(
+                    title = "Reset tips",
+                    subtitle = "Show Gallery and Viewer coach-mark hints again",
+                    actionLabel = "Reset",
+                    iconRes = UmbraIcons.Sparkle,
+                    onClick = onResetFirstUseTips
                 )
             }
         }
@@ -1260,9 +1826,21 @@ private fun StorageSettingsPage(
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AppSurface(shape = RoundedCornerShape(24.dp), tone = AppSurfaceTone.SURFACE) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                GroupedSwitchRow("Prompt to delete phone originals", settings.autoPromptRemoveOriginals, onSetAutoPromptDelete, iconRes = UmbraIcons.Trash)
+                GroupedSwitchRow(
+                    title = "Prompt to delete phone originals",
+                    subtitle = "Offer to remove source files after secure copy",
+                    checked = settings.autoPromptRemoveOriginals,
+                    onCheckedChange = onSetAutoPromptDelete,
+                    iconRes = UmbraIcons.Trash
+                )
                 HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
-                GroupedSwitchRow("Skip exact duplicates (SHA-256)", settings.skipDuplicates, onSetSkipDuplicates, iconRes = UmbraIcons.CheckCircle)
+                GroupedSwitchRow(
+                    title = "Skip exact duplicates (SHA-256)",
+                    subtitle = "Avoid storing identical files twice",
+                    checked = settings.skipDuplicates,
+                    onCheckedChange = onSetSkipDuplicates,
+                    iconRes = UmbraIcons.CheckCircle
+                )
                 HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
                 GroupedSwitchRow(
                     title = "Strip GPS location on import",
@@ -1373,7 +1951,11 @@ private fun BackupSettingsPage(
                 )
                 HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
                 GroupedActionRow(
-                    title = "Export all to Pictures/UMBRA Export",
+                    title = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        "Export all to Pictures/UMBRA Export"
+                    } else {
+                        "Export all to chosen folder"
+                    },
                     subtitle = "Restores photos & videos with original names and dates",
                     actionLabel = "Export",
                     iconRes = UmbraIcons.Export,
@@ -1438,41 +2020,91 @@ private fun AboutSettingsPage(
     onRequestReset: () -> Unit
 ) {
     val theme = LocalUmbraTheme.current
-    AppSurface(shape = RoundedCornerShape(24.dp), tone = AppSurfaceTone.SURFACE) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        AppSurface(shape = RoundedCornerShape(24.dp), tone = AppSurfaceTone.SURFACE) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                SettingLeadingIconTile(iconRes = UmbraIcons.Info)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("UMBRA v${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TAG})", style = UmbraTextStyles.TitleM, color = theme.textPrimary)
-                    Text("Private local media vault · Keystore AES-256-GCM", style = UmbraTextStyles.BodyM, color = theme.textSecondary)
-                }
-            }
-            HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SettingLeadingIconTile(iconRes = UmbraIcons.LockKey, tint = theme.success)
+                UmbraCrescentLogo(size = 72.dp)
                 Text(
-                    text = "Offline by design — UMBRA has no internet access.",
-                    style = UmbraTextStyles.BodyM,
-                    fontWeight = FontWeight.Medium,
+                    text = "UMBRA",
+                    style = UmbraTextStyles.TitleXL,
                     color = theme.textPrimary
                 )
+                Text(
+                    text = "Keep it in the dark.",
+                    style = UmbraTextStyles.displaySerif(20f, italic = true),
+                    color = theme.textSecondary,
+                    textAlign = TextAlign.Center
+                )
+                AppSurface(
+                    shape = CircleShape,
+                    tone = AppSurfaceTone.RAISED
+                ) {
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TAG}) · Code ${BuildConfig.VERSION_CODE}",
+                        style = UmbraTextStyles.NumeralsTabularM,
+                        color = theme.textPrimary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    PhIcon(
+                        resId = UmbraIcons.LockKey,
+                        contentDescription = null,
+                        tint = theme.success,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Offline by design — zero internet permissions, zero telemetry",
+                        style = UmbraTextStyles.Caption,
+                        color = theme.textSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
-            HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
-            GroupedActionRow("Changelog", "Open", onClick = onOpenChangelog, iconRes = UmbraIcons.TextAa)
-            HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
-            GroupedActionRow("Reset entire vault", "Reset", onClick = onRequestReset, destructive = true, iconRes = UmbraIcons.Trash)
+        }
+
+        AppSurface(shape = RoundedCornerShape(24.dp), tone = AppSurfaceTone.SURFACE) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                GroupedActionRow(
+                    title = "What's new in v${BuildConfig.VERSION_NAME}",
+                    subtitle = "Viewer snapshot fix, tab navigation, rebuilt Overview & UI pass",
+                    actionLabel = "Changelog",
+                    onClick = onOpenChangelog,
+                    iconRes = UmbraIcons.TextAa
+                )
+                HorizontalDivider(color = theme.hairline, modifier = Modifier.padding(horizontal = 16.dp))
+                Text(
+                    text = "Secure delete overwrites file headers and truncates before removing files, though flash storage wear-leveling cannot guarantee full erasure of old blocks. Enable Encrypt files for full cryptographic protection.",
+                    style = UmbraTextStyles.Caption,
+                    color = theme.textSecondary,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        }
+
+        AppSurface(
+            shape = RoundedCornerShape(24.dp),
+            tone = AppSurfaceTone.SURFACE,
+            borderColorOverride = UmbraColors.Destructive.copy(alpha = 0.28f)
+        ) {
+            GroupedActionRow(
+                title = "Reset entire vault",
+                subtitle = "Permanently erase all stored media, albums, and settings",
+                actionLabel = "Reset",
+                onClick = onRequestReset,
+                destructive = true,
+                iconRes = UmbraIcons.Trash
+            )
         }
     }
 }
@@ -1524,7 +2156,7 @@ private fun ProfileStatCell(value: String, label: String, modifier: Modifier = M
     ) {
         Text(
             text = value,
-            style = UmbraTextStyles.NumeralsLarge.copy(fontSize = androidx.compose.ui.unit.TextUnit(20f, androidx.compose.ui.unit.TextUnitType.Sp)),
+            style = UmbraTextStyles.NumeralsLarge.copy(fontSize = 20.sp),
             color = theme.textPrimary,
             maxLines = 1
         )

@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Concentric halo -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.08"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.24"
+        android:strokeWidth="1.5"
+        android:pathData="M60,60 m-40,0 a40,40 0 1,0 80,0 a40,40 0 1,0 -80,0" />
+    <!-- Inner subtle ring -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.14"
+        android:strokeWidth="1.25"
+        android:pathData="M60,60 m-30,0 a30,30 0 1,0 60,0 a30,30 0 1,0 -60,0" />
+    <!-- Minimalist heart -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.18"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.88"
+        android:strokeWidth="2.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M60,84 C60,84 32,67 32,48 C32,39 39,33 47,33 C52.4,33 57.2,36 60,40.4 C62.8,36 67.6,33 73,33 C81,33 88,39 88,48 C88,67 60,84 60,84 Z" />
+</vector>

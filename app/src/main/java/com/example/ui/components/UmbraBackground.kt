@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.compose.foundation.Canvas
@@ -24,16 +25,20 @@ import com.example.data.prefs.BackgroundMode
 import com.example.data.prefs.VaultSettings
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.UmbraColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
  * Full-screen ambient background behind everything:
  * - Default: plain bg + subtle corner radial glows (pink top-right 7%, blue bottom-left 6%; light 12%/10%).
- * - Optional Custom Image / Per-Album Image with Blur (0-100, default 24) & Dim (0-80%, default 55%) + contrast scrim.
+ * - Optional Custom Image / Per-Album Image (only when [allowCustomImage] is true, i.e., inside the unlocked vault)
+ *   with Blur (0-100, default 24) & Dim (0-80%, default 55%) + contrast scrim.
  */
 @Composable
 fun UmbraBackground(
     settings: VaultSettings,
+    allowCustomImage: Boolean = true,
     albumBgType: String? = null,
     albumBgRef: String? = null,
     albumBlur: Float? = null,
@@ -45,8 +50,10 @@ fun UmbraBackground(
     val effectiveBlur = (albumBlur ?: settings.backgroundBlur).coerceIn(0f, 100f)
     val effectiveDim = (albumDim ?: settings.backgroundDim).coerceIn(0f, 80f) / 100f
 
-    val isCustomImage = (albumBgType == AlbumBgType.IMAGE && !albumBgRef.isNullOrBlank()) ||
-        (albumBgType == null && settings.backgroundMode == BackgroundMode.CUSTOM_IMAGE && settings.customBackgroundPath.isNotBlank())
+    val isCustomImage = allowCustomImage && (
+        (albumBgType == AlbumBgType.IMAGE && !albumBgRef.isNullOrBlank()) ||
+            (albumBgType == null && settings.backgroundMode == BackgroundMode.CUSTOM_IMAGE && settings.customBackgroundPath.isNotBlank())
+        )
 
     Box(
         modifier = modifier
@@ -55,10 +62,10 @@ fun UmbraBackground(
     ) {
         if (isCustomImage) {
             val path = albumBgRef?.takeIf { it.isNotBlank() } ?: settings.customBackgroundPath
-            val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, path) {
-                value = if (path.isNotBlank() && File(path).exists()) {
-                    runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
-                } else null
+            val bitmap by produceState<Bitmap?>(initialValue = null, path) {
+                value = withContext(Dispatchers.IO) {
+                    decodeSampledBackground(path)
+                }
             }
             if (bitmap != null) {
                 Image(
@@ -95,6 +102,27 @@ fun UmbraBackground(
             AmbientCornerGlow(isDark = theme.isDark)
         }
     }
+}
+
+private fun decodeSampledBackground(path: String): Bitmap? {
+    if (path.isBlank()) return null
+    val file = File(path)
+    if (!file.exists()) return null
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        val maxEdge = maxOf(bounds.outWidth, bounds.outHeight)
+        val sample = if (maxEdge > 1080) {
+            var s = 1
+            while (maxEdge / (s * 2) >= 1080) s *= 2
+            s
+        } else 1
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        BitmapFactory.decodeFile(path, opts)
+    }.getOrNull()
 }
 
 @Composable

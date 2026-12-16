@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
+import com.example.data.db.StorageMode
 import com.example.data.prefs.VaultSettings
 import com.example.data.vault.MediaDetailedMetadata
 import com.example.data.vault.TagRules
@@ -49,6 +51,7 @@ import com.example.ui.components.MediaThumbnailBox
 import com.example.ui.components.OverlayBottomSheet
 import com.example.ui.components.PhIcon
 import com.example.ui.components.UmbraIcons
+import com.example.ui.components.protectFromTapjacking
 import com.example.ui.theme.LocalUmbraTheme
 import com.example.ui.theme.UmbraColors
 import com.example.ui.theme.UmbraTextStyles
@@ -111,9 +114,11 @@ fun MediaDetailsSheet(
             }
         }
     ) {
-        // Header: 56dp squircle thumb, Title M filename, small type pill
+        // Header: 56dp squircle thumb, Title M filename, small type pill (tapjacking-protected sheet)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .protectFromTapjacking(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -163,7 +168,12 @@ fun MediaDetailsSheet(
         DetailsCopyRow(dateLabel, dateValue, useSora = true)
         DetailsCopyRow("Date imported", FormatUtils.formatFullDate(item.dateImported), useSora = true)
         DetailsCopyRow("Album", albumName)
-        DetailsCopyRow("Storage", if (item.encrypted) "Encrypted (AES-256)" else "Private storage")
+        val storageLabel = when {
+            item.encrypted || item.storageMode == StorageMode.AES -> "Encrypted (AES-256-GCM)"
+            item.storageMode == StorageMode.SHIELD -> "Shield storage (Obfuscated)"
+            else -> "Standard private storage"
+        }
+        DetailsCopyRow("Storage", storageLabel)
         DetailsCopyRow("ID", d?.shortId ?: item.uuid.take(8).uppercase(Locale.US), useSora = true, showDivider = false)
 
         if (item.type == MediaType.IMAGE && (d?.width ?: item.width) > 0 && (d?.height ?: item.height) > 0) {
@@ -219,6 +229,7 @@ fun MediaDetailsSheet(
                         fontWeight = FontWeight.Medium,
                         color = UmbraColors.Destructive,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
                             .clickable(enabled = !strippingGps) {
                                 strippingGps = true
@@ -285,6 +296,7 @@ fun MediaDetailsSheet(
                 fontWeight = FontWeight.SemiBold,
                 color = theme.accent,
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .clickable {
                         onDismiss()

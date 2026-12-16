@@ -13,9 +13,9 @@ android {
     applicationId = "com.aistudio.umbravault.xkqmv"
     minSdk = 26
     targetSdk = 36
-    versionCode = 9
-    versionName = "0.5.3"
-    buildConfigField("String", "BUILD_TAG", "\"build9\"")
+    versionCode = 13
+    versionName = "0.9.0"
+    buildConfigField("String", "BUILD_TAG", "\"build13\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -62,7 +62,18 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        it.systemProperty("robolectric.offline", "true")
+        it.systemProperty(
+          "robolectric.dependency.dir",
+          "/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"
+        )
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -119,3 +130,64 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
 }
+
+abstract class VerifyMergedManifestTask : org.gradle.api.DefaultTask() {
+  @get:org.gradle.api.tasks.InputFiles
+  @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+  abstract val manifestFiles: org.gradle.api.file.ConfigurableFileCollection
+
+  @org.gradle.api.tasks.TaskAction
+  fun verify() {
+    val forbidden = setOf(
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+      "android.permission.MANAGE_EXTERNAL_STORAGE",
+      "android.permission.READ_MEDIA_IMAGES",
+      "android.permission.READ_MEDIA_VIDEO",
+      "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+      "android.permission.ACCESS_MEDIA_LOCATION",
+      "android.permission.CAMERA",
+      "android.permission.INTERNET"
+    )
+    val files = manifestFiles.files.filter { it.isFile }
+    if (files.isEmpty()) {
+      throw org.gradle.api.GradleException("Merged AndroidManifest.xml not found for permission verification.")
+    }
+    val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+    val builder = factory.newDocumentBuilder()
+    files.forEach { file ->
+      val doc = builder.parse(file)
+      listOf("uses-permission", "uses-permission-sdk-23").forEach { tag ->
+        val nodes = doc.getElementsByTagName(tag)
+        for (i in 0 until nodes.length) {
+          val elem = nodes.item(i) as? org.w3c.dom.Element ?: continue
+          val permName = elem.getAttribute("android:name")
+          if (permName in forbidden) {
+            throw org.gradle.api.GradleException(
+              "Forbidden permission '$permName' present in merged manifest: ${file.absolutePath}"
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+val verifyReleaseManifestPermissions = tasks.register<VerifyMergedManifestTask>("verifyReleaseManifestPermissions") {
+  manifestFiles.from(layout.buildDirectory.file("intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml"))
+  dependsOn("processReleaseManifest")
+}
+
+val verifyDebugManifestPermissions = tasks.register<VerifyMergedManifestTask>("verifyDebugManifestPermissions") {
+  manifestFiles.from(layout.buildDirectory.file("intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml"))
+  dependsOn("processDebugManifest")
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+  dependsOn(verifyReleaseManifestPermissions)
+}
+
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+  dependsOn(verifyDebugManifestPermissions)
+}
+

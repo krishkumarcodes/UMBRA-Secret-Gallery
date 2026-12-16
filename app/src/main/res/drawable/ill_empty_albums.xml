@@ -1,0 +1,51 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Rear stacked album layer -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.06"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.26"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M36,20 L84,20 C88.4,20 92,23.6 92,28 L92,31 L28,31 L28,28 C28,23.6 31.6,20 36,20 Z" />
+    <!-- Middle stacked album layer -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.10"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.48"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M29,30 L91,30 C95.4,30 99,33.6 99,38 L99,41 L21,41 L21,38 C21,33.6 24.6,30 29,30 Z" />
+    <!-- Foreground album card -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.15"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.88"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M25,40 L95,40 C100.5,40 105,44.5 105,50 L105,88 C105,93.5 100.5,98 95,98 L25,98 C19.5,98 15,93.5 15,88 L15,50 C15,44.5 19.5,40 25,40 Z" />
+    <!-- Inner subtle photo horizon -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.55"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M28,83 L47,65 L61,77 L74,64 L92,83" />
+    <!-- Center sparkle / plus -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.88"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:pathData="M78,53 L78,61 M74,57 L82,57" />
+</vector>

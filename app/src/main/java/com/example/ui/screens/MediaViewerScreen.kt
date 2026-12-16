@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.graphics.RectF
 import android.net.Uri
+import android.os.Build
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
@@ -16,11 +18,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -28,12 +30,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -42,13 +48,16 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,47 +72,53 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import coil.imageLoader
 import coil.request.Disposable
 import coil.request.ImageRequest
+import com.example.BuildConfig
 import com.example.data.db.AlbumWithStats
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
 import com.example.data.prefs.VaultSettings
-import com.example.data.security.CryptoManager
 import com.example.data.vault.EditFilter
 import com.example.data.vault.FilenameValidator
 import com.example.data.vault.MediaDetailedMetadata
 import com.example.data.vault.VaultStorageManager
 import com.example.data.vault.VaultThumbKey
+import com.example.data.vault.ViewerSnapshotState
 import com.example.ui.components.AppCheckboxRow
 import com.example.ui.components.AppSurface
 import com.example.ui.components.AppSurfaceTone
-import com.example.ui.components.DialPreviewBubble
-import com.example.ui.components.DialSliderBar
+import com.example.ui.components.CoachMarkTooltip
 import com.example.ui.components.FormatUtils
 import com.example.ui.components.GlassCircleButton
 import com.example.ui.components.GlassSurface
@@ -112,36 +127,39 @@ import com.example.ui.components.LocalUmbraHaptics
 import com.example.ui.components.OverlayBottomSheet
 import com.example.ui.components.OverlayDialog
 import com.example.ui.components.PhIcon
+import com.example.ui.components.TooltipPointerEdge
 import com.example.ui.components.UmbraIcons
 import com.example.ui.components.UmbraMenuItem
 import com.example.ui.components.ViewerQuickPanel
 import com.example.ui.components.ZoomableImage
 import com.example.ui.components.ZoomableTransformState
 import com.example.ui.theme.LocalUmbraTheme
+import com.example.ui.theme.SoraFontFamily
 import com.example.ui.theme.UmbraColors
 import com.example.ui.theme.UmbraTextStyles
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @OptIn(UnstableApi::class)
 @Composable
 fun MediaViewerScreen(
-    items: List<MediaItem>,
-    initialMediaId: Long,
+    snapshot: ViewerSnapshotState,
+    resolveItem: (Long) -> MediaItem?,
+    observeItem: (Long) -> Flow<MediaItem?>,
     albums: List<AlbumWithStats>,
     allExistingTags: List<String>,
     topTagNames: List<String>,
     settings: VaultSettings,
     storage: VaultStorageManager,
     thumbVersion: Int = 0,
-    readOnlyTrashMode: Boolean = false,
     onActiveItemChanged: (MediaItem?) -> Unit,
     onBack: (Long?) -> Unit,
     onToggleFavorite: (MediaItem) -> Unit,
-    onDeleteItem: (MediaItem) -> Unit,
-    onRestoreTrashItem: (MediaItem) -> Unit = {},
-    onDeleteForeverItem: (MediaItem) -> Unit = {},
+    onDeleteItem: (MediaItem, Int) -> Unit,
+    onRestoreTrashItem: (MediaItem, Int) -> Unit = { _, _ -> },
+    onDeleteForeverItem: (MediaItem, Int) -> Unit = { _, _ -> },
     onShareItem: (MediaItem) -> Unit,
     onExportItem: (item: MediaItem, removeAfterExport: Boolean, onDone: (Int, String?) -> Unit) -> Unit,
     onRenameItemValidated: (item: MediaItem, newBaseName: String, onDone: (String?) -> Unit) -> Unit,
@@ -156,19 +174,23 @@ fun MediaViewerScreen(
         item: MediaItem,
         rotation: Float,
         flipH: Boolean,
+        flipV: Boolean,
         brightness: Float,
         contrast: Float,
         saturation: Float,
         filter: EditFilter,
+        filterIntensity: Float,
         cropNormalized: RectF?,
         overwrite: Boolean,
         onDone: (MediaItem?) -> Unit
     ) -> Unit,
     onEnterPip: () -> Unit,
-    onToggleAllowScreenshots: () -> Unit
+    onToggleAllowScreenshots: () -> Unit,
+    onDismissActionsTip: () -> Unit = {}
 ) {
-    if (items.isEmpty()) {
-        LaunchedEffect(Unit) { onBack(null) }
+    val currentOnBack by rememberUpdatedState(onBack)
+    if (snapshot.isEmpty) {
+        LaunchedEffect(Unit) { currentOnBack(null) }
         return
     }
 
@@ -177,33 +199,60 @@ fun MediaViewerScreen(
     val theme = LocalUmbraTheme.current
     val overlay = LocalOverlayController.current
     val haptics = LocalUmbraHaptics.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val readOnlyTrashMode = snapshot.isTrash
 
-    val startIndex = remember(initialMediaId) {
-        items.indexOfFirst { it.id == initialMediaId }.coerceIn(0, items.lastIndex)
-    }
     val pagerState = rememberPagerState(
-        initialPage = startIndex,
-        pageCount = { items.size }
+        initialPage = snapshot.anchorIndex.coerceIn(0, snapshot.orderedIds.lastIndex),
+        pageCount = { snapshot.orderedIds.size }
     )
 
-    // Keep page valid when an item is deleted from the active list
-    LaunchedEffect(items.size) {
-        if (items.isNotEmpty() && pagerState.currentPage > items.lastIndex) {
-            pagerState.scrollToPage(items.lastIndex)
+    // Synchronize pager ONLY when orderedIds explicitly mutates via Delete/Trash/Restore/Undo (§1.5–6)
+    var lastOrderedIds by remember { mutableStateOf(snapshot.orderedIds) }
+    LaunchedEffect(snapshot.orderedIds) {
+        if (snapshot.orderedIds != lastOrderedIds) {
+            lastOrderedIds = snapshot.orderedIds
+            if (snapshot.orderedIds.isNotEmpty()) {
+                val targetPage = snapshot.anchorIndex.coerceIn(0, snapshot.orderedIds.lastIndex)
+                pagerState.scrollToPage(targetPage)
+            }
         }
     }
 
-    val currentItem = items.getOrNull(pagerState.currentPage.coerceIn(0, items.lastIndex)) ?: items.first()
-    val currentOnBack by rememberUpdatedState(onBack)
+    // Single source of truth for the current item: settledPage (§1.5)
+    val settledIndex = pagerState.settledPage.coerceIn(0, snapshot.orderedIds.lastIndex)
+    val settledMediaId = snapshot.orderedIds[settledIndex]
+    val observedCurrent by observeItem(settledMediaId).collectAsStateWithLifecycle(
+        initialValue = resolveItem(settledMediaId)
+    )
+    val currentItem = observedCurrent ?: resolveItem(settledMediaId)
+
+    // Debug assertion on settle (§1.8)
+    LaunchedEffect(pagerState.settledPage, snapshot.orderedIds, currentItem?.id) {
+        if (BuildConfig.DEBUG && !pagerState.isScrollInProgress && currentItem != null) {
+            val expectedId = snapshot.orderedIds.getOrNull(pagerState.settledPage)
+            if (expectedId != currentItem.id) {
+                Log.e(
+                    "UmbraViewer",
+                    "Snapshot mismatch at page=${pagerState.settledPage}: expected=$expectedId actual=${currentItem.id}"
+                )
+                error("Viewer snapshot mismatch: page=${pagerState.settledPage} expected=$expectedId actual=${currentItem.id}")
+            }
+        }
+    }
+
+    if (currentItem == null) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+        return
+    }
 
     var isClosing by remember { mutableStateOf(false) }
     val dragDismissAnim = remember { Animatable(0f) }
     val closingScale = remember { Animatable(1f) }
     val closingAlpha = remember { Animatable(1f) }
-    val pagerEdgeOverscroll = remember { Animatable(0f) }
 
-    fun triggerAnimatedClose(exitId: Long? = currentItem.id) {
+    fun triggerAnimatedClose(exitId: Long? = settledMediaId) {
         if (isClosing) return
         isClosing = true
         if (theme.reduceMotion) {
@@ -217,8 +266,6 @@ fun MediaViewerScreen(
             }
         }
     }
-
-    BackHandler { triggerAnimatedClose(currentItem.id) }
 
     LaunchedEffect(currentItem.id) {
         onActiveItemChanged(currentItem)
@@ -253,17 +300,18 @@ fun MediaViewerScreen(
     var showEditor by remember { mutableStateOf(false) }
     var slideshowActive by remember { mutableStateOf(false) }
     var quickPanelOpen by remember { mutableStateOf(false) }
-    var quickPanelInitialExpanded by remember { mutableStateOf(false) }
-    var quickPanelProgress by remember { mutableStateOf(0f) }
+    var isLiveDraggingPanel by remember { mutableStateOf(false) }
+    var liveDragUpPx by remember { mutableFloatStateOf(0f) }
+    var liveDragVelY by remember { mutableFloatStateOf(0f) }
+    var quickPanelProgress by remember { mutableFloatStateOf(0f) }
 
-    var isScrubbingDial by remember { mutableStateOf(false) }
-    var dialSharpReady by remember { mutableStateOf(true) }
-    LaunchedEffect(isScrubbingDial, pagerState.currentPage) {
-        if (isScrubbingDial) {
-            dialSharpReady = false
-        } else {
-            delay(150L)
-            dialSharpReady = true
+    BackHandler(enabled = !showEditor && !slideshowActive && !quickPanelOpen) {
+        triggerAnimatedClose(settledMediaId)
+    }
+
+    LaunchedEffect(quickPanelOpen) {
+        if (quickPanelOpen && !settings.tipViewerActionsSeen) {
+            onDismissActionsTip()
         }
     }
 
@@ -272,32 +320,34 @@ fun MediaViewerScreen(
     val pageZoomStates = remember { mutableStateMapOf<Long, ZoomableTransformState>() }
     val subtitleUris = remember { mutableStateMapOf<Long, Uri?>() }
 
-    // Reset zoom & view-only rotation when leaving pages (§3 & §9)
-    LaunchedEffect(pagerState.settledPage, items) {
-        val activeId = items.getOrNull(pagerState.settledPage)?.id
+    // Reset zoom & view-only rotation on offscreen pages
+    LaunchedEffect(settledMediaId) {
         pageZoomStates.entries.toList().forEach { (id, zState) ->
-            if (id != activeId) zState.reset()
+            if (id != settledMediaId) zState.reset()
         }
         pageRotations.keys.toList().forEach { id ->
-            if (id != activeId) pageRotations.remove(id)
+            if (id != settledMediaId) pageRotations.remove(id)
         }
     }
 
-    // Neighbor 768px preloading & canceling distant requests (§2 & §14)
-    val preloadRequests = remember { mutableMapOf<Int, Disposable>() }
-    LaunchedEffect(pagerState.currentPage, items, thumbVersion) {
-        val current = pagerState.currentPage
-        val toRemove = preloadRequests.keys.filter { abs(it - current) > 2 }
-        toRemove.forEach { idx ->
-            preloadRequests.remove(idx)?.dispose()
+    val isCurrentZoomed = pageZoomStates[settledMediaId]?.isZoomed == true
+
+    // Neighbor 768px preloading & canceling distant requests (keep <= 3 pages active)
+    val preloadRequests = remember { mutableMapOf<Long, Disposable>() }
+    LaunchedEffect(settledIndex, snapshot.orderedIds, thumbVersion) {
+        val activeRange = ((settledIndex - 1).coerceAtLeast(0))..((settledIndex + 1).coerceAtMost(snapshot.orderedIds.lastIndex))
+        val keepIds = activeRange.mapTo(HashSet()) { snapshot.orderedIds[it] }
+        preloadRequests.keys.filter { it !in keepIds }.forEach { oldId ->
+            preloadRequests.remove(oldId)?.dispose()
         }
-        listOf(current - 1, current + 1).forEach { neighborIdx ->
-            val neighbor = items.getOrNull(neighborIdx)
-            if (neighbor != null && !preloadRequests.containsKey(neighborIdx)) {
+        listOf(settledIndex - 1, settledIndex + 1).forEach { neighborIdx ->
+            val neighborId = snapshot.orderedIds.getOrNull(neighborIdx) ?: return@forEach
+            val neighbor = resolveItem(neighborId) ?: return@forEach
+            if (!preloadRequests.containsKey(neighborId)) {
                 val req = ImageRequest.Builder(context)
                     .data(VaultThumbKey(item = neighbor, targetTierPx = 768, version = thumbVersion))
                     .build()
-                preloadRequests[neighborIdx] = context.imageLoader.enqueue(req)
+                preloadRequests[neighborId] = context.imageLoader.enqueue(req)
             }
         }
     }
@@ -308,13 +358,7 @@ fun MediaViewerScreen(
         }
     }
 
-    // One shared Media3 ExoPlayer instance reused across all video pages (§8)
-    val encryptedMediaSourceFactory = remember {
-        DefaultMediaSourceFactory(DataSource.Factory { CryptoManager.EncryptedMedia3DataSource() })
-    }
-    val plainMediaSourceFactory = remember(context) {
-        DefaultMediaSourceFactory(DefaultDataSource.Factory(context))
-    }
+    // One shared Media3 ExoPlayer reused across all video pages
     val exoPlayer = remember(settings.hardwareDecoding) {
         val renderersFactory = DefaultRenderersFactory(context).setExtensionRendererMode(
             if (settings.hardwareDecoding) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
@@ -327,7 +371,7 @@ fun MediaViewerScreen(
     var preparedVideoId by remember { mutableLongStateOf(-1L) }
     var preparedSubtitleUri by remember { mutableStateOf<Uri?>(null) }
 
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(exoPlayer, lifecycleOwner) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 isFirstFrameReady = true
@@ -337,28 +381,45 @@ fun MediaViewerScreen(
                 playbackError = error.localizedMessage ?: "Unsupported video format"
             }
         }
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                if (exoPlayer.isPlaying) {
+                    exoPlayer.pause()
+                    if (preparedVideoId > 0L) {
+                        onUpdatePlaybackPos(preparedVideoId, exoPlayer.currentPosition.coerceAtLeast(0L))
+                    }
+                }
+            }
+        }
         exoPlayer.addListener(listener)
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
         onDispose {
             if (preparedVideoId > 0L) {
                 onUpdatePlaybackPos(preparedVideoId, exoPlayer.currentPosition.coerceAtLeast(0L))
             }
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
     }
 
-    // Attach / pause / save position on page settle & item switches (§2 & §8)
+    // Attach / pause / save position on page settle & modal open
     val currentSubUri = subtitleUris[currentItem.id]
     LaunchedEffect(
         currentItem.id,
         currentItem.type,
         pagerState.isScrollInProgress,
-        isScrubbingDial,
+        quickPanelOpen,
+        isLiveDraggingPanel,
         showEditor,
         slideshowActive,
         currentSubUri
     ) {
-        val scrollingOrModal = pagerState.isScrollInProgress || isScrubbingDial || showEditor || slideshowActive
+        val scrollingOrModal = pagerState.isScrollInProgress ||
+            quickPanelOpen ||
+            isLiveDraggingPanel ||
+            showEditor ||
+            slideshowActive
         if (currentItem.type == MediaType.VIDEO) {
             if (scrollingOrModal) {
                 if (preparedVideoId == currentItem.id && exoPlayer.isPlaying) {
@@ -379,25 +440,31 @@ fun MediaViewerScreen(
                     } else {
                         0L
                     }
-                    val file = storage.mediaFileFor(currentItem)
-                    val uri = Uri.fromFile(file)
-                    val mItemBuilder = Media3Item.Builder().setUri(uri)
-                    if (currentSubUri != null) {
-                        val subConfig = Media3Item.SubtitleConfiguration.Builder(currentSubUri)
-                            .setMimeType(MimeTypes.APPLICATION_SUBRIP)
-                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                            .build()
-                        mItemBuilder.setSubtitleConfigurations(listOf(subConfig))
+                    val uri = storage.fileAccess.mediaUriFor(currentItem)
+                    if (uri == null) {
+                        playbackError = "Vault video file is missing"
+                        isFirstFrameReady = false
+                    } else {
+                        val mItemBuilder = Media3Item.Builder().setUri(uri)
+                        if (currentSubUri != null) {
+                            val subConfig = Media3Item.SubtitleConfiguration.Builder(currentSubUri)
+                                .setMimeType(MimeTypes.APPLICATION_SUBRIP)
+                                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                                .build()
+                            mItemBuilder.setSubtitleConfigurations(listOf(subConfig))
+                        }
+                        val factory = DefaultMediaSourceFactory(
+                            storage.fileAccess.createMedia3DataSourceFactory(currentItem)
+                        )
+                        isFirstFrameReady = false
+                        playbackError = null
+                        exoPlayer.setMediaSource(factory.createMediaSource(mItemBuilder.build()))
+                        exoPlayer.prepare()
+                        if (resumeAt > 0L) exoPlayer.seekTo(resumeAt)
+                        exoPlayer.playWhenReady = true
+                        preparedVideoId = currentItem.id
+                        preparedSubtitleUri = currentSubUri
                     }
-                    val factory = if (currentItem.encrypted) encryptedMediaSourceFactory else plainMediaSourceFactory
-                    isFirstFrameReady = false
-                    playbackError = null
-                    exoPlayer.setMediaSource(factory.createMediaSource(mItemBuilder.build()))
-                    exoPlayer.prepare()
-                    if (resumeAt > 0L) exoPlayer.seekTo(resumeAt)
-                    exoPlayer.playWhenReady = true
-                    preparedVideoId = currentItem.id
-                    preparedSubtitleUri = currentSubUri
                 }
             }
         } else {
@@ -422,67 +489,11 @@ fun MediaViewerScreen(
         }
     }
 
-    // Gesture arbitration callbacks driving HorizontalPager + Edge rubber band + Swipe-down dismiss
-    var dragStartPage by remember { mutableIntStateOf(pagerState.currentPage) }
-    var edgeBumpFired by remember { mutableStateOf(false) }
-    val maxEdgePx = with(density) { 24.dp.toPx() }
-    val flingVelThresholdPx = with(density) { 400.dp.toPx() }
     val dismissDistPx = with(density) { 120.dp.toPx() }
     val dismissVelPx = with(density) { 750.dp.toPx() }
     val dismissMaxFadePx = with(density) { 360.dp.toPx() }
-    val quickPanelLiftPx = with(density) { 36.dp.toPx() }
+    val quickPanelLiftPx = with(density) { 32.dp.toPx() }
 
-    val handlePagerDragStart: () -> Unit = {
-        dragStartPage = pagerState.currentPage
-        edgeBumpFired = false
-        scope.launch { pagerEdgeOverscroll.stop() }
-    }
-    val handlePagerDrag: (Float) -> Unit = { dx ->
-        scope.launch {
-            val atStart = pagerState.currentPage == 0 && pagerState.currentPageOffsetFraction <= 0.001f && dx > 0f
-            val atEnd = pagerState.currentPage == items.lastIndex && pagerState.currentPageOffsetFraction >= -0.001f && dx < 0f
-            if (atStart || atEnd) {
-                val nextEdge = (pagerEdgeOverscroll.value + dx * 0.35f).coerceIn(-maxEdgePx, maxEdgePx)
-                pagerEdgeOverscroll.snapTo(nextEdge)
-                if (!edgeBumpFired && abs(nextEdge) > maxEdgePx * 0.42f) {
-                    edgeBumpFired = true
-                    haptics.bump()
-                }
-            } else {
-                if (abs(pagerEdgeOverscroll.value) > 0.5f) {
-                    pagerEdgeOverscroll.snapTo(0f)
-                }
-                pagerState.scroll(MutatePriority.UserInput) {
-                    scrollBy(-dx)
-                }
-            }
-        }
-    }
-    val handlePagerDragEnd: (Float) -> Unit = { vx ->
-        scope.launch {
-            if (abs(pagerEdgeOverscroll.value) > 0.5f) {
-                launch {
-                    pagerEdgeOverscroll.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f)
-                    )
-                }
-            }
-            val virtualPos = pagerState.currentPage + pagerState.currentPageOffsetFraction
-            val deltaPages = virtualPos - dragStartPage
-            val targetPage = when {
-                vx < -flingVelThresholdPx || deltaPages > 0.25f -> dragStartPage + 1
-                vx > flingVelThresholdPx || deltaPages < -0.25f -> dragStartPage - 1
-                else -> dragStartPage
-            }.coerceIn(0, items.lastIndex)
-
-            pagerState.animateScrollToPage(
-                page = targetPage,
-                animationSpec = if (theme.reduceMotion) tween(0)
-                else spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.88f)
-            )
-        }
-    }
     val handleDismissDrag: (Float) -> Unit = { dy ->
         scope.launch {
             dragDismissAnim.snapTo(dy.coerceAtLeast(0f))
@@ -490,7 +501,7 @@ fun MediaViewerScreen(
     }
     val handleDismissEnd: (Float, Float) -> Unit = { totalDy, velY ->
         if (totalDy > dismissDistPx || velY > dismissVelPx) {
-            triggerAnimatedClose(currentItem.id)
+            triggerAnimatedClose(settledMediaId)
         } else {
             scope.launch {
                 dragDismissAnim.animateTo(
@@ -499,6 +510,20 @@ fun MediaViewerScreen(
                 )
             }
         }
+    }
+
+    val isCompactHeight = LocalConfiguration.current.screenHeightDp < 480
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val topGuardPx = if (chromeVisible && !showEditor && !slideshowActive) {
+        statusBarTopPx + with(density) { 68.dp.toPx() }
+    } else 0f
+    val bottomChromeGuardPx = if (chromeVisible && !showEditor && !slideshowActive) {
+        val baseStackDp = if (isCompactHeight) 114.dp else 132.dp
+        val extraVideoDp = if (currentItem.type == MediaType.VIDEO) 100.dp else 0.dp
+        navBarBottomPx + with(density) { (baseStackDp + extraVideoDp).toPx() }
+    } else {
+        with(density) { 24.dp.toPx() }
     }
 
     val dismissFrac = (dragDismissAnim.value / dismissMaxFadePx).coerceIn(0f, 1f)
@@ -513,8 +538,13 @@ fun MediaViewerScreen(
             state = pagerState,
             beyondViewportPageCount = 1,
             pageSpacing = 16.dp,
-            userScrollEnabled = false,
-            key = { idx -> items[idx].id },
+            userScrollEnabled = !isCurrentZoomed &&
+                !quickPanelOpen &&
+                !isLiveDraggingPanel &&
+                !showEditor &&
+                !slideshowActive &&
+                dragDismissAnim.value == 0f,
+            key = { idx -> snapshot.orderedIds[idx] },
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -524,120 +554,163 @@ fun MediaViewerScreen(
                     scaleX = totalScale
                     scaleY = totalScale
                     alpha = closingAlpha.value
-                    translationX = pagerEdgeOverscroll.value
                     translationY = dragDismissAnim.value - quickPanelLiftPx * quickPanelProgress
                 }
                 .semantics {
-                    stateDescription = "Photo ${pagerState.currentPage + 1} of ${items.size}"
+                    stateDescription = "Photo ${settledIndex + 1} of ${snapshot.orderedIds.size}"
                     customActions = buildList {
-                        if (pagerState.currentPage < items.lastIndex) {
+                        if (settledIndex < snapshot.orderedIds.lastIndex) {
                             add(
                                 CustomAccessibilityAction("Next item") {
-                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                                    scope.launch { pagerState.animateScrollToPage(settledIndex + 1) }
                                     true
                                 }
                             )
                         }
-                        if (pagerState.currentPage > 0) {
+                        if (settledIndex > 0) {
                             add(
                                 CustomAccessibilityAction("Previous item") {
-                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                                    scope.launch { pagerState.animateScrollToPage(settledIndex - 1) }
                                     true
                                 }
                             )
                         }
                     }
                 }
+                .testTag("viewer_pager")
         ) { page ->
-            val item = items[page]
-            val pageZoomState = remember(item.id) {
-                pageZoomStates.getOrPut(item.id) { ZoomableTransformState() }
-            }
-            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
-            val absOffset = abs(pageOffset)
-            val depthScale = if (theme.reduceMotion) 1f else (1f - 0.06f * absOffset)
-            val depthAlpha = 1f - 0.40f * absOffset
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = depthScale
-                        scaleY = depthScale
-                        alpha = depthAlpha
-                    }
-            ) {
-                if (item.type == MediaType.VIDEO) {
-                    VaultVideoPlayerPage(
-                        item = item,
-                        exoPlayer = exoPlayer,
-                        settings = settings,
-                        thumbVersion = thumbVersion,
-                        isActivePage = page == pagerState.currentPage && !isScrubbingDial && !showEditor && !slideshowActive,
-                        isFirstFrameReady = isFirstFrameReady,
-                        playbackError = playbackError,
-                        chromeVisible = chromeVisible && !showEditor && !slideshowActive,
-                        zoomState = pageZoomState,
-                        subtitleUri = subtitleUris[item.id],
-                        onSubtitleSelected = { uri -> subtitleUris[item.id] = uri },
-                        onTapToggleChrome = { chromeVisible = !chromeVisible },
-                        onInteractionActive = { if (chromeVisible) chromeVisible = false },
-                        onPagerDragStart = handlePagerDragStart,
-                        onPagerDrag = handlePagerDrag,
-                        onPagerDragEnd = handlePagerDragEnd,
-                        onVerticalDismissDrag = handleDismissDrag,
-                        onVerticalDismissEnd = handleDismissEnd,
-                        onVerticalPanelSwipeUp = {
-                            quickPanelInitialExpanded = false
-                            quickPanelOpen = true
-                        },
-                        onExportVideo = { showExportDialog = true },
-                        onEnterPip = onEnterPip
-                    )
+            val pageMediaId = snapshot.orderedIds[page]
+            key(pageMediaId) {
+                val pageObserved by observeItem(pageMediaId).collectAsStateWithLifecycle(
+                    initialValue = resolveItem(pageMediaId)
+                )
+                val item = pageObserved ?: resolveItem(pageMediaId)
+                if (item == null) {
+                    Box(modifier = Modifier.fillMaxSize())
                 } else {
-                    ZoomableImage(
-                        item = item,
-                        thumbVersion = thumbVersion,
-                        storage = storage,
-                        isSettled = (page == pagerState.currentPage) && !pagerState.isScrollInProgress && dialSharpReady,
-                        isFillMode = viewerFillMode,
-                        viewRotationDeg = pageRotations[item.id] ?: 0,
-                        state = pageZoomState,
-                        maxZoomLimit = 8f,
-                        verticalGesturesEnabled = true,
-                        edgeHandoffEnabled = true,
-                        deferFullResUntilSettledOrZoomed = true,
-                        enableTapAndDoubleTap = true,
-                        previewTierPx = if (isScrubbingDial) 384 else 1536,
-                        onSingleTap = { chromeVisible = !chromeVisible },
-                        onInteractionActive = { if (chromeVisible) chromeVisible = false },
-                        onPagerDragStart = handlePagerDragStart,
-                        onPagerDrag = handlePagerDrag,
-                        onPagerDragEnd = handlePagerDragEnd,
-                        onVerticalDismissDrag = handleDismissDrag,
-                        onVerticalDismissEnd = handleDismissEnd,
-                        onVerticalPanelSwipeUp = {
-                            quickPanelInitialExpanded = false
-                            quickPanelOpen = true
+                    val pageZoomState = remember(pageMediaId) {
+                        pageZoomStates.getOrPut(pageMediaId) { ZoomableTransformState() }
+                    }
+                    val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                        .coerceIn(-1f, 1f)
+                    val absOffset = abs(pageOffset)
+                    val depthScale = if (theme.reduceMotion) 1f else (1f - 0.06f * absOffset)
+                    val depthAlpha = 1f - 0.40f * absOffset
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = depthScale
+                                scaleY = depthScale
+                                alpha = depthAlpha
+                            }
+                    ) {
+                        if (item.type == MediaType.VIDEO) {
+                            VaultVideoPlayerPage(
+                                item = item,
+                                exoPlayer = exoPlayer,
+                                settings = settings,
+                                thumbVersion = thumbVersion,
+                                isActivePage = page == pagerState.settledPage &&
+                                    !quickPanelOpen &&
+                                    !showEditor &&
+                                    !slideshowActive,
+                                isFirstFrameReady = isFirstFrameReady,
+                                playbackError = playbackError,
+                                chromeVisible = chromeVisible && !showEditor && !slideshowActive,
+                                zoomState = pageZoomState,
+                                subtitleUri = subtitleUris[item.id],
+                                onSubtitleSelected = { uri -> subtitleUris[item.id] = uri },
+                                onTapToggleChrome = { chromeVisible = !chromeVisible },
+                                onInteractionActive = { if (chromeVisible) chromeVisible = false },
+                                onPagerDragStart = {},
+                                onPagerDrag = {},
+                                onPagerDragEnd = {},
+                                onVerticalDismissDrag = handleDismissDrag,
+                                onVerticalDismissEnd = handleDismissEnd,
+                                onVerticalPanelDragStart = {
+                                    liveDragUpPx = 0f
+                                    liveDragVelY = 0f
+                                    isLiveDraggingPanel = true
+                                    quickPanelOpen = true
+                                },
+                                onVerticalPanelDrag = { upwardPx ->
+                                    liveDragUpPx = upwardPx
+                                },
+                                onVerticalPanelDragEnd = { upwardPx, velY ->
+                                    liveDragUpPx = upwardPx
+                                    liveDragVelY = velY
+                                    isLiveDraggingPanel = false
+                                },
+                                onVerticalPanelSwipeUp = {
+                                    liveDragUpPx = 0f
+                                    liveDragVelY = 0f
+                                    isLiveDraggingPanel = false
+                                    quickPanelOpen = true
+                                },
+                                topGuardPx = topGuardPx,
+                                bottomChromeGuardPx = bottomChromeGuardPx,
+                                onExportVideo = { showExportDialog = true },
+                                onEnterPip = onEnterPip
+                            )
+                        } else {
+                            ZoomableImage(
+                                item = item,
+                                thumbVersion = thumbVersion,
+                                storage = storage,
+                                isSettled = (page == pagerState.settledPage) && !pagerState.isScrollInProgress,
+                                isFillMode = viewerFillMode,
+                                viewRotationDeg = pageRotations[item.id] ?: 0,
+                                state = pageZoomState,
+                                maxZoomLimit = 8f,
+                                verticalGesturesEnabled = true,
+                                edgeHandoffEnabled = false,
+                                deferFullResUntilSettledOrZoomed = true,
+                                enableTapAndDoubleTap = true,
+                                previewTierPx = 1536,
+                                onSingleTap = { chromeVisible = !chromeVisible },
+                                onInteractionActive = { if (chromeVisible) chromeVisible = false },
+                                onPagerDragStart = {},
+                                onPagerDrag = {},
+                                onPagerDragEnd = {},
+                                onVerticalDismissDrag = handleDismissDrag,
+                                onVerticalDismissEnd = handleDismissEnd,
+                                onVerticalPanelDragStart = {
+                                    liveDragUpPx = 0f
+                                    liveDragVelY = 0f
+                                    isLiveDraggingPanel = true
+                                    quickPanelOpen = true
+                                },
+                                onVerticalPanelDrag = { upwardPx ->
+                                    liveDragUpPx = upwardPx
+                                },
+                                onVerticalPanelDragEnd = { upwardPx, velY ->
+                                    liveDragUpPx = upwardPx
+                                    liveDragVelY = velY
+                                    isLiveDraggingPanel = false
+                                },
+                                onVerticalPanelSwipeUp = {
+                                    liveDragUpPx = 0f
+                                    liveDragVelY = 0f
+                                    isLiveDraggingPanel = false
+                                    quickPanelOpen = true
+                                },
+                                topGuardPx = topGuardPx,
+                                bottomChromeGuardPx = bottomChromeGuardPx
+                            )
                         }
-                    )
+                    }
                 }
             }
         }
 
-        // Top soft gradient scrim + Top Bar (dims to 40% while scrubbing, restores 150ms after release)
-        val chromeAlpha by animateFloatAsState(
-            targetValue = if (isScrubbingDial) 0.40f else 1f,
-            animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 150, easing = FastOutSlowInEasing),
-            label = "viewer_chrome_alpha"
-        )
+        // Top soft gradient scrim + Top Bar
         AnimatedVisibility(
             visible = chromeVisible && !showEditor && !slideshowActive,
             enter = fadeIn(tween(if (theme.reduceMotion) 0 else 120)),
             exit = fadeOut(tween(if (theme.reduceMotion) 0 else 120)),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .graphicsLayer { alpha = chromeAlpha }
+            modifier = Modifier.align(Alignment.TopCenter)
         ) {
             Box(
                 modifier = Modifier
@@ -648,6 +721,7 @@ fun MediaViewerScreen(
                         )
                     )
                     .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(horizontal = 20.dp, vertical = 10.dp)
             ) {
                 Row(
@@ -660,7 +734,8 @@ fun MediaViewerScreen(
                         contentDescription = "Back",
                         tint = Color.White,
                         overPhoto = true,
-                        onClick = { triggerAnimatedClose(currentItem.id) }
+                        modifier = Modifier.testTag("viewer_back_btn"),
+                        onClick = { triggerAnimatedClose(settledMediaId) }
                     )
 
                     GlassSurface(
@@ -685,7 +760,10 @@ fun MediaViewerScreen(
                             )
                             Text(
                                 text = FormatUtils.formatFullDate(currentItem.dateTaken),
-                                style = UmbraTextStyles.Caption,
+                                style = UmbraTextStyles.Caption.copy(
+                                    fontFamily = SoraFontFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = Color.White.copy(alpha = 0.7f),
                                 maxLines = 1
                             )
@@ -818,7 +896,7 @@ fun MediaViewerScreen(
             }
         }
 
-        // Bottom Controls Stack (§5 & §6): gradient scrim + preview bubble + dial slider (or video controls) + 12dp + 64dp dock
+        // Bottom Controls Stack (§4.1): gradient scrim + handle pill (10dp above dock) + 64dp dock
         AnimatedVisibility(
             visible = chromeVisible && !showEditor && !slideshowActive,
             enter = fadeIn(tween(if (theme.reduceMotion) 0 else 120)),
@@ -834,7 +912,13 @@ fun MediaViewerScreen(
                         )
                     )
                     .navigationBarsPadding()
-                    .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 12.dp)
+                    .displayCutoutPadding()
+                    .padding(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = if (isCompactHeight) 12.dp else 24.dp,
+                        bottom = if (isCompactHeight) 8.dp else 12.dp
+                    )
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -856,38 +940,91 @@ fun MediaViewerScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
-                    val showDialSlider = items.size > 1 &&
-                        currentItem.type != MediaType.VIDEO &&
-                        !readOnlyTrashMode
-                    if (showDialSlider) {
-                        DialPreviewBubble(
-                            visible = isScrubbingDial,
-                            item = currentItem,
-                            index = pagerState.currentPage,
-                            totalCount = items.size,
-                            thumbVersion = thumbVersion
+                    val showActionsCoach = !readOnlyTrashMode &&
+                        !quickPanelOpen &&
+                        !settings.tipViewerActionsSeen
+
+                    if (showActionsCoach) {
+                        CoachMarkTooltip(
+                            visible = true,
+                            text = "Swipe up for overview",
+                            pointerEdge = TooltipPointerEdge.BOTTOM,
+                            onDismiss = onDismissActionsTip,
+                            testTag = "viewer_actions_coach_mark",
+                            modifier = Modifier.padding(bottom = 8.dp)
                         )
-                        if (isScrubbingDial) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                        }
-                        DialSliderBar(
-                            totalCount = items.size,
-                            currentIndex = pagerState.currentPage,
-                            items = items,
-                            onIndexSelected = { idx ->
-                                scope.launch { pagerState.scrollToPage(idx) }
-                            },
-                            onScrubbingChange = { scrubbing -> isScrubbingDial = scrubbing },
-                            onOpenQuickGrid = {
-                                quickPanelInitialExpanded = true
+                    }
+
+                    if (currentItem.type == MediaType.VIDEO) {
+                        // Reserve slot height so VaultVideoPlayerPage controls sit cleanly above handle & dock
+                        Spacer(modifier = Modifier.height(if (isCompactHeight) 84.dp else 98.dp))
+                    }
+
+                    // Overview handle pill (40×5dp, white 35%, radius 3dp + tiny 16dp caret-up) 10dp above dock (§4.1)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.tick()
+                                liveDragUpPx = 0f
+                                liveDragVelY = 0f
+                                isLiveDraggingPanel = false
                                 quickPanelOpen = true
                             }
+                            .pointerInput(Unit) {
+                                val tracker = VelocityTracker()
+                                var cumUp = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = {
+                                        tracker.resetTracking()
+                                        cumUp = 0f
+                                        liveDragUpPx = 0f
+                                        liveDragVelY = 0f
+                                        isLiveDraggingPanel = true
+                                        quickPanelOpen = true
+                                    },
+                                    onDragEnd = {
+                                        val velY = tracker.calculateVelocity().y
+                                        liveDragUpPx = cumUp.coerceAtLeast(0f)
+                                        liveDragVelY = velY
+                                        isLiveDraggingPanel = false
+                                    },
+                                    onDragCancel = {
+                                        liveDragUpPx = 0f
+                                        liveDragVelY = 0f
+                                        isLiveDraggingPanel = false
+                                    }
+                                ) { change, dragAmount ->
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    cumUp = (cumUp - dragAmount).coerceAtLeast(0f)
+                                    liveDragUpPx = cumUp
+                                    change.consume()
+                                }
+                            }
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .semantics { contentDescription = "Open overview" }
+                            .testTag("viewer_overview_handle")
+                    ) {
+                        PhIcon(
+                            resId = UmbraIcons.CaretUp,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.70f),
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                    } else if (currentItem.type == MediaType.VIDEO) {
-                        // Reserve slot height so VaultVideoPlayerPage's internal controls sit above the dock without overlap
-                        Spacer(modifier = Modifier.height(104.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(40.dp)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color.White.copy(alpha = 0.35f))
+                        )
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     val dockShape = CircleShape
                     val dockBorderBrush = remember(theme.isDark) {
@@ -907,7 +1044,7 @@ fun MediaViewerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .graphicsLayer { alpha = chromeAlpha },
+                            .widthIn(max = 560.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -922,7 +1059,7 @@ fun MediaViewerScreen(
                                     .border(BorderStroke(1.dp, dockBorderBrush), dockShape)
                                     .clickable {
                                         haptics.confirm()
-                                        onRestoreTrashItem(currentItem)
+                                        onRestoreTrashItem(currentItem, settledIndex)
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -972,6 +1109,7 @@ fun MediaViewerScreen(
                                     tint = if (isCurrentFav) Color(0xFFFF5A6E) else theme.textPrimary.copy(alpha = 0.90f),
                                     iconScale = heartScale.value,
                                     activeBackground = if (isCurrentFav) Color(0xFFFF5A6E).copy(alpha = 0.14f) else null,
+                                    modifier = Modifier.weight(1f),
                                     onLongPress = { tooltipLabel = "Favorite" },
                                     onClick = {
                                         haptics.tick()
@@ -983,6 +1121,7 @@ fun MediaViewerScreen(
                                     iconRes = UmbraIcons.Info,
                                     contentDescription = "Details",
                                     tint = theme.textPrimary.copy(alpha = 0.90f),
+                                    modifier = Modifier.weight(1f),
                                     onLongPress = { tooltipLabel = "Info" },
                                     onClick = { showDetailsSheet = true }
                                 )
@@ -990,6 +1129,7 @@ fun MediaViewerScreen(
                                     iconRes = UmbraIcons.Tag,
                                     contentDescription = "Tags",
                                     tint = theme.textPrimary.copy(alpha = 0.90f),
+                                    modifier = Modifier.weight(1f),
                                     onLongPress = { tooltipLabel = "Tags" },
                                     onClick = { showTagsSheet = true }
                                 )
@@ -997,6 +1137,7 @@ fun MediaViewerScreen(
                                     iconRes = UmbraIcons.ShareNetwork,
                                     contentDescription = "Share",
                                     tint = theme.textPrimary.copy(alpha = 0.90f),
+                                    modifier = Modifier.weight(1f),
                                     onLongPress = { tooltipLabel = "Share" },
                                     onClick = { onShareItem(currentItem) }
                                 )
@@ -1005,6 +1146,7 @@ fun MediaViewerScreen(
                                     iconRes = UmbraIcons.SlidersHorizontal,
                                     contentDescription = "Edit",
                                     tint = if (canEdit) theme.textPrimary.copy(alpha = 0.90f) else theme.textTertiary.copy(alpha = 0.45f),
+                                    modifier = Modifier.weight(1f),
                                     onLongPress = { tooltipLabel = if (canEdit) "Edit" else "Photos only" },
                                     onClick = {
                                         if (canEdit) {
@@ -1025,7 +1167,7 @@ fun MediaViewerScreen(
                                 onLongPress = { tooltipLabel = "Move to Trash" },
                                 onClick = {
                                     haptics.confirm()
-                                    onDeleteItem(currentItem)
+                                    onDeleteItem(currentItem, settledIndex)
                                 }
                             )
                         }
@@ -1037,12 +1179,15 @@ fun MediaViewerScreen(
 
     if (quickPanelOpen) {
         ViewerQuickPanel(
-            items = items,
-            currentIndex = pagerState.currentPage,
+            orderedIds = snapshot.orderedIds,
+            resolveItem = resolveItem,
+            currentIndex = settledIndex,
             currentItem = currentItem,
             isFavorite = isCurrentFav,
             readOnlyTrashMode = readOnlyTrashMode,
-            initialExpanded = quickPanelInitialExpanded,
+            isLiveDragging = isLiveDraggingPanel,
+            liveDragUpPx = liveDragUpPx,
+            liveDragVelocityY = liveDragVelY,
             thumbVersion = thumbVersion,
             onProgressChange = { frac -> quickPanelProgress = frac },
             onToggleFavorite = {
@@ -1055,22 +1200,31 @@ fun MediaViewerScreen(
                 showTagsSheet = true
             },
             onDelete = {
-                quickPanelOpen = false
-                quickPanelProgress = 0f
-                if (readOnlyTrashMode) showDeleteForeverConfirm = true else onDeleteItem(currentItem)
+                if (readOnlyTrashMode) {
+                    quickPanelOpen = false
+                    quickPanelProgress = 0f
+                    showDeleteForeverConfirm = true
+                } else {
+                    onDeleteItem(currentItem, settledIndex)
+                }
             },
             onRestoreTrash = {
                 quickPanelOpen = false
                 quickPanelProgress = 0f
-                onRestoreTrashItem(currentItem)
+                onRestoreTrashItem(currentItem, settledIndex)
             },
             onSelectIndex = { idx ->
                 quickPanelOpen = false
                 quickPanelProgress = 0f
-                scope.launch { pagerState.scrollToPage(idx.coerceIn(0, items.lastIndex)) }
+                scope.launch {
+                    pagerState.scrollToPage(idx.coerceIn(0, snapshot.orderedIds.lastIndex))
+                }
             },
             onDismiss = {
                 quickPanelOpen = false
+                isLiveDraggingPanel = false
+                liveDragUpPx = 0f
+                liveDragVelY = 0f
                 quickPanelProgress = 0f
             }
         )
@@ -1079,10 +1233,11 @@ fun MediaViewerScreen(
     if (showEditor && currentItem.type == MediaType.IMAGE) {
         MediaEditorOverlay(
             item = currentItem,
+            storage = storage,
             thumbVersion = thumbVersion,
             onDismiss = { showEditor = false },
-            onSave = { rot, flipH, bri, con, sat, filter, cropRect, overwrite ->
-                onSaveEdit(currentItem, rot, flipH, bri, con, sat, filter, cropRect, overwrite) {
+            onSave = { rot, flipH, flipV, bri, con, sat, filter, filterIntensity, cropRect, overwrite ->
+                onSaveEdit(currentItem, rot, flipH, flipV, bri, con, sat, filter, filterIntensity, cropRect, overwrite) {
                     showEditor = false
                 }
             }
@@ -1090,9 +1245,12 @@ fun MediaViewerScreen(
     }
 
     if (slideshowActive) {
+        val slideshowItems = remember(snapshot.orderedIds) {
+            snapshot.orderedIds.mapNotNull { resolveItem(it) }
+        }
         SlideshowOverlay(
-            items = items,
-            startIndex = pagerState.currentPage,
+            items = slideshowItems,
+            startIndex = settledIndex,
             storage = storage,
             thumbVersion = thumbVersion,
             onDismiss = { slideshowActive = false }
@@ -1144,6 +1302,14 @@ fun MediaViewerScreen(
                 label = { Text(if (ext.isNotEmpty()) "Name (.$ext preserved)" else "File name") },
                 singleLine = true,
                 isError = renameError != null,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = theme.textPrimary,
+                    unfocusedTextColor = theme.textPrimary,
+                    focusedBorderColor = theme.accent,
+                    unfocusedBorderColor = theme.hairline,
+                    focusedLabelColor = theme.textSecondary,
+                    unfocusedLabelColor = theme.textSecondary
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
             renameError?.let { err ->
@@ -1183,13 +1349,22 @@ fun MediaViewerScreen(
 
     if (showExportDialog) {
         var removeAfterExport by remember(currentItem.id) { mutableStateOf(false) }
+        val exportHint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "A visible copy is saved to Pictures/UMBRA Export (photos) or Movies/UMBRA Export (videos). The original stays in UMBRA."
+        } else {
+            "Choose where to save a copy using your device's file picker. The original stays in UMBRA."
+        }
         OverlayDialog(
             key = "viewer_export_${currentItem.id}",
             onDismiss = { showExportDialog = false }
         ) {
-            Text("Export to phone gallery", style = UmbraTextStyles.TitleM, color = theme.textPrimary)
             Text(
-                text = "Export to your phone gallery? A visible copy is saved to Pictures/UMBRA Export (photos) or Movies/UMBRA Export (videos). The original stays in UMBRA.",
+                text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "Export to phone gallery" else "Save copy",
+                style = UmbraTextStyles.TitleM,
+                color = theme.textPrimary
+            )
+            Text(
+                text = exportHint,
                 style = UmbraTextStyles.BodyM,
                 color = theme.textSecondary
             )
@@ -1220,7 +1395,7 @@ fun MediaViewerScreen(
                     }
                 ) {
                     Text(
-                        text = "Export",
+                        text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "Export" else "Choose location",
                         style = UmbraTextStyles.BodyM,
                         fontWeight = FontWeight.SemiBold,
                         color = theme.onAccent,
@@ -1254,7 +1429,7 @@ fun MediaViewerScreen(
                     onClick = {
                         showDeleteForeverConfirm = false
                         haptics.confirm()
-                        onDeleteForeverItem(currentItem)
+                        onDeleteForeverItem(currentItem, settledIndex)
                     }
                 ) {
                     Text(
@@ -1316,6 +1491,7 @@ private fun DockCircularIconButton(
     tint: Color,
     iconScale: Float = 1f,
     activeBackground: Color? = null,
+    modifier: Modifier = Modifier,
     onLongPress: () -> Unit,
     onClick: () -> Unit
 ) {
@@ -1331,18 +1507,9 @@ private fun DockCircularIconButton(
     val keyRingColor = if (theme.isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f)
 
     Box(
-        modifier = Modifier
-            .size(48.dp)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
+        modifier = modifier
+            .height(48.dp)
             .clip(shape)
-            .background(
-                activeBackground ?: if (pressed) theme.surfaceRaised else Color.Transparent,
-                shape
-            )
-            .border(1.dp, keyRingColor, shape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1351,17 +1518,33 @@ private fun DockCircularIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        PhIcon(
-            resId = iconRes,
-            contentDescription = contentDescription,
-            tint = tint,
+        Box(
             modifier = Modifier
-                .size(24.dp)
+                .size(44.dp)
                 .graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
+                    scaleX = pressScale
+                    scaleY = pressScale
                 }
-        )
+                .clip(shape)
+                .background(
+                    activeBackground ?: if (pressed) theme.surfaceRaised else Color.Transparent,
+                    shape
+                )
+                .border(1.dp, keyRingColor, shape),
+            contentAlignment = Alignment.Center
+        ) {
+            PhIcon(
+                resId = iconRes,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+            )
+        }
     }
 }
 

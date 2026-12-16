@@ -20,32 +20,37 @@ import coil.request.Options
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
 import com.example.data.prefs.VaultPreferences
-import com.example.data.security.CryptoManager
 import kotlinx.coroutines.flow.first
 import okio.buffer
 import okio.source
-import java.io.ByteArrayInputStream
 import java.io.File
 
 data class VaultThumbKey(
     val item: MediaItem,
     val targetTierPx: Int = 384,
-    val version: Int = 0
+    val version: Int = 0,
+    val forceFullTier: Boolean = false
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is VaultThumbKey) return false
         return item.uuid == other.item.uuid &&
             item.encrypted == other.item.encrypted &&
+            item.storageMode == other.item.storageMode &&
+            item.physicalName == other.item.physicalName &&
             targetTierPx == other.targetTierPx &&
-            version == other.version
+            version == other.version &&
+            forceFullTier == other.forceFullTier
     }
 
     override fun hashCode(): Int {
         var result = item.uuid.hashCode()
         result = 31 * result + item.encrypted.hashCode()
+        result = 31 * result + item.storageMode
+        result = 31 * result + item.physicalName.hashCode()
         result = 31 * result + targetTierPx
         result = 31 * result + version
+        result = 31 * result + forceFullTier.hashCode()
         return result
     }
 }
@@ -59,12 +64,16 @@ data class VaultMediaKey(
         if (other !is VaultMediaKey) return false
         return item.uuid == other.item.uuid &&
             item.encrypted == other.item.encrypted &&
+            item.storageMode == other.item.storageMode &&
+            item.physicalName == other.item.physicalName &&
             version == other.version
     }
 
     override fun hashCode(): Int {
         var result = item.uuid.hashCode()
         result = 31 * result + item.encrypted.hashCode()
+        result = 31 * result + item.storageMode
+        result = 31 * result + item.physicalName.hashCode()
         result = 31 * result + version
         return result
     }
@@ -72,13 +81,13 @@ data class VaultMediaKey(
 
 class VaultThumbKeyer : Keyer<VaultThumbKey> {
     override fun key(data: VaultThumbKey, options: Options): String {
-        return "thumb_v2_${data.item.uuid}_t${data.targetTierPx}_v${data.version}_enc${data.item.encrypted}"
+        return "thumb_v4_${VaultStorageManager.THUMB_SCHEMA}_${data.item.uuid}_m${data.item.storageMode}_p${data.item.physicalName.take(8)}_t${data.targetTierPx}_v${data.version}_enc${data.item.encrypted}_f${data.forceFullTier}"
     }
 }
 
 class VaultMediaKeyer : Keyer<VaultMediaKey> {
     override fun key(data: VaultMediaKey, options: Options): String {
-        return "media_${data.item.uuid}_v${data.version}_enc${data.item.encrypted}"
+        return "media_v4_${data.item.uuid}_m${data.item.storageMode}_p${data.item.physicalName.take(8)}_v${data.version}_enc${data.item.encrypted}"
     }
 }
 
@@ -103,10 +112,10 @@ class UmbraVaultFetcherFactory(
     ) : Fetcher {
         override suspend fun fetch(): FetchResult? {
             val snap = prefs.settingsFlow.first()
-            val maxTier = snap.effectiveMaxThumbTierPx
+            val maxTier = if (key.forceFullTier) 1536 else snap.effectiveMaxThumbTierPx
             val effectiveTier = storage.pickTierPx(key.targetTierPx, maxTier)
             val encryptThumb = snap.encryptFilesAtRest || snap.secureCache
-            val webpQuality = snap.effectiveThumbQuality
+            val webpQuality = if (key.forceFullTier) maxOf(snap.effectiveThumbQuality, 92) else snap.effectiveThumbQuality
 
             val result = storage.getOrBuildTierThumb(
                 item = key.item,
@@ -115,22 +124,14 @@ class UmbraVaultFetcherFactory(
                 webpQuality = webpQuality
             ) ?: return null
 
-            val (file, encrypted) = result
-            val mime = if (file.extension == "jpg") "image/jpeg" else "image/webp"
-            return if (encrypted) {
-                val decrypted = CryptoManager.decryptBytes(file.readBytes())
-                SourceResult(
-                    source = coil.decode.ImageSource(ByteArrayInputStream(decrypted).source().buffer(), context),
-                    mimeType = mime,
-                    dataSource = DataSource.DISK
-                )
-            } else {
-                SourceResult(
-                    source = coil.decode.ImageSource(file.inputStream().source().buffer(), context),
-                    mimeType = mime,
-                    dataSource = DataSource.DISK
-                )
-            }
+            val (file, encrypted, actualTier) = result
+            val mime = if (file.name.endsWith(".jpg", ignoreCase = true)) "image/jpeg" else "image/webp"
+            val stream = storage.openThumbStream(file, encrypted, key.item.uuid, actualTier)
+            return SourceResult(
+                source = coil.decode.ImageSource(stream.source().buffer(), context),
+                mimeType = mime,
+                dataSource = DataSource.DISK
+            )
         }
     }
 
@@ -140,8 +141,7 @@ class UmbraVaultFetcherFactory(
         private val item: MediaItem
     ) : Fetcher {
         override suspend fun fetch(): FetchResult? {
-            val file = storage.mediaFileFor(item)
-            if (!file.exists()) return null
+            if (!storage.mediaExists(item)) return null
 
             if (item.type == MediaType.VIDEO) {
                 val thumb = storage.loadThumbnailBitmap(item.uuid)
@@ -154,15 +154,7 @@ class UmbraVaultFetcherFactory(
                 }
             }
 
-            if (!item.encrypted) {
-                return SourceResult(
-                    source = coil.decode.ImageSource(file.inputStream().source().buffer(), context),
-                    mimeType = item.mime,
-                    dataSource = DataSource.DISK
-                )
-            }
-
-            val stream = CryptoManager.openDecryptedInputStream(file)
+            val stream = storage.fileAccess.openInputStream(item)
             return SourceResult(
                 source = coil.decode.ImageSource(stream.source().buffer(), context),
                 mimeType = item.mime,

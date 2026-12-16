@@ -15,6 +15,7 @@ import com.example.data.db.CollageItem
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
 import com.example.data.db.Tag
+import com.example.data.db.StorageMode
 import com.example.data.prefs.AdaptiveColorMode
 import com.example.data.prefs.BackgroundMode
 import com.example.data.prefs.DisguiseMode
@@ -23,6 +24,8 @@ import com.example.data.prefs.ThemeMode
 import com.example.data.prefs.ThumbnailQualityTier
 import com.example.data.prefs.VaultSettings
 import com.example.data.security.CryptoManager
+import com.example.data.security.DeviceSecurityCheck
+import com.example.data.security.DeviceSecurityReport
 import com.example.data.security.DisguiseHelper
 import com.example.data.security.PinKeypadHelper
 import com.example.data.vault.CleanupReport
@@ -30,18 +33,34 @@ import com.example.data.vault.EditFilter
 import com.example.data.vault.FilenameValidator
 import com.example.data.vault.ImportProgressState
 import com.example.data.vault.MediaDetailedMetadata
+import com.example.data.vault.MigrationProgressState
+import com.example.data.vault.SearchFilterEngine
+import com.example.data.vault.SearchFilterState
 import com.example.data.vault.TagRules
+import com.example.data.vault.VaultSortKey
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+object PinLockoutPolicy {
+    fun lockoutDurationMs(failedAttempts: Int): Long = when {
+        failedAttempts < 5 -> 0L
+        failedAttempts == 5 -> 30_000L
+        failedAttempts == 6 -> 60_000L
+        failedAttempts == 7 -> 5 * 60_000L
+        else -> 15 * 60_000L
+    }
+}
 
 @Immutable
 data class VaultTaskProgress(
@@ -65,6 +84,7 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
     val storage = container.storageManager
     val importer = container.mediaImporter
     val exporter = container.mediaExporter
+    val migrator = container.vaultShieldMigrator
 
     val settings: StateFlow<VaultSettings> = prefs.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, VaultSettings())
@@ -109,6 +129,10 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     val importState: StateFlow<ImportProgressState> = importer.state
+    val migrationState: StateFlow<MigrationProgressState> = migrator.state
+
+    private val _deviceSecurityReport = MutableStateFlow(DeviceSecurityCheck.inspect(application))
+    val deviceSecurityReport: StateFlow<DeviceSecurityReport> = _deviceSecurityReport.asStateFlow()
 
     private val _isLocked = MutableStateFlow(false)
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
@@ -134,11 +158,28 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
     private val _isScanningCleanup = MutableStateFlow(false)
     val isScanningCleanup: StateFlow<Boolean> = _isScanningCleanup.asStateFlow()
 
+    private val _freeDeviceBytes = MutableStateFlow(0L)
+    val freeDeviceBytes: StateFlow<Long> = _freeDeviceBytes.asStateFlow()
+
+    private val _thumbCacheBytes = MutableStateFlow(0L)
+    val thumbCacheBytes: StateFlow<Long> = _thumbCacheBytes.asStateFlow()
+
+    private val _searchFilterState = MutableStateFlow(SearchFilterState())
+    val searchFilterState: StateFlow<SearchFilterState> = _searchFilterState.asStateFlow()
+
+    private val _searchResults = MutableStateFlow<List<MediaItem>>(emptyList())
+    val searchResults: StateFlow<List<MediaItem>> = _searchResults.asStateFlow()
+
+    private var searchJob: Job? = null
+    private var lastSearchQuery: String = ""
+
     private val pagedMediaCache = mutableMapOf<String, Flow<PagingData<MediaItem>>>()
 
     private var backgroundedAtMs: Long? = null
     private var initializedLockCheck = false
     private var shareSessionPendingCleanup = false
+    @Volatile
+    private var isVerifyingPin = false
 
     init {
         viewModelScope.launch {
@@ -149,6 +190,61 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
                     _isLocked.value = true
                 }
             }
+            refreshStorageMetrics()
+            withContext(Dispatchers.IO) {
+                storage.clearShareAndCameraCache(snap.secureDeleteEnabled)
+            }
+            if (!prefs.isThumbQ92Migrated()) {
+                val removed = withContext(Dispatchers.IO) {
+                    storage.cleanupLegacyNonQ92Thumbs()
+                }
+                prefs.markThumbQ92Migrated()
+                if (removed > 0) {
+                    container.imageLoader.memoryCache?.clear()
+                    _thumbVersion.value += 1
+                    refreshStorageMetrics()
+                }
+            }
+            migrator.scheduleOrResumeIfNeeded { migrated ->
+                if (migrated > 0) {
+                    refreshStorageMetrics()
+                }
+            }
+        }
+
+        // Single ViewModel search pipeline: 150ms debounce on text typing, immediate on filter changes, cancels previous job
+        viewModelScope.launch {
+            combine(_searchFilterState, allMedia, albumsWithStats) { filter, media, albs ->
+                Triple(filter, media, albs)
+            }.collect { (filter, media, albs) ->
+                val queryChanged = filter.query != lastSearchQuery
+                lastSearchQuery = filter.query
+                searchJob?.cancel()
+                if (!filter.hasAnyCriteria) {
+                    _searchResults.value = emptyList()
+                    return@collect
+                }
+                searchJob = launch {
+                    if (queryChanged && filter.query.isNotBlank()) {
+                        delay(150L)
+                    }
+                    val computed = withContext(Dispatchers.Default) {
+                        SearchFilterEngine.filter(
+                            allMedia = media,
+                            albums = albs,
+                            state = filter
+                        )
+                    }
+                    _searchResults.value = computed
+                }
+            }
+        }
+    }
+
+    fun refreshStorageMetrics() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _freeDeviceBytes.value = runCatching { storage.availableInternalBytes() }.getOrDefault(0L)
+            _thumbCacheBytes.value = runCatching { storage.calculateThumbCacheSize() }.getOrDefault(0L)
         }
     }
 
@@ -182,11 +278,12 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
                 lockNow()
             }
         }
+        _deviceSecurityReport.value = DeviceSecurityCheck.inspect(getApplication())
         if (shareSessionPendingCleanup) {
             shareSessionPendingCleanup = false
             viewModelScope.launch(Dispatchers.IO) {
                 delay(1500L)
-                storage.shareTempDir.listFiles()?.forEach { it.delete() }
+                storage.clearShareAndCameraCache(settings.value.secureDeleteEnabled)
             }
         }
     }
@@ -194,9 +291,12 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
     fun lockNow() {
         if (settings.value.pinEnabled) {
             _isLocked.value = true
-            storage.clearShareAndCameraCache()
+            val secureDelete = settings.value.secureDeleteEnabled
+            viewModelScope.launch(Dispatchers.IO) {
+                storage.clearShareAndCameraCache(secureDelete)
+            }
             if (settings.value.secureCache) {
-                storage.clearThumbCache()
+                storage.clearThumbCache(secureDelete)
                 container.imageLoader.memoryCache?.clear()
                 _thumbVersion.value += 1
             }
@@ -209,39 +309,52 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun verifyPin(pin: String, onResult: (Boolean, Long) -> Unit) {
+        if (isVerifyingPin) return
+        isVerifyingPin = true
         viewModelScope.launch {
-            val s = prefs.getSnapshot()
-            val now = System.currentTimeMillis()
-            if (s.lockoutUntilMs > now) {
-                onResult(false, s.lockoutUntilMs - now)
-                return@launch
-            }
-            val ok = CryptoManager.verifySecret(pin, s.pinSalt, s.pinHash)
-            if (ok) {
-                prefs.resetFailedAttempts()
-                _isLocked.value = false
-                onResult(true, 0L)
-            } else {
-                val attempts = s.failedAttempts + 1
-                val lockoutMs = when {
-                    attempts < 5 -> 0L
-                    attempts == 5 -> 30_000L
-                    attempts == 6 -> 60_000L
-                    attempts == 7 -> 5 * 60_000L
-                    else -> 15 * 60_000L
+            try {
+                val result: Pair<Boolean, Long> = withContext(Dispatchers.Default) {
+                    val s = prefs.getSnapshot()
+                    val now = System.currentTimeMillis()
+                    if (s.lockoutUntilMs > now) {
+                        return@withContext false to (s.lockoutUntilMs - now)
+                    }
+                    val ok = CryptoManager.verifySecret(pin, s.pinSalt, s.pinHash)
+                    if (ok) {
+                        prefs.resetFailedAttempts()
+                        true to 0L
+                    } else {
+                        val attempts = s.failedAttempts + 1
+                        val lockoutMs = PinLockoutPolicy.lockoutDurationMs(attempts)
+                        val until = if (lockoutMs > 0L) now + lockoutMs else 0L
+                        prefs.recordFailedAttempt(attempts, until)
+                        false to lockoutMs
+                    }
                 }
-                val until = if (lockoutMs > 0L) now + lockoutMs else 0L
-                prefs.recordFailedAttempt(attempts, until)
-                onResult(false, lockoutMs)
+                if (result.first) {
+                    _isLocked.value = false
+                    refreshStorageMetrics()
+                }
+                onResult(result.first, result.second)
+            } finally {
+                isVerifyingPin = false
             }
         }
     }
 
     fun verifyPinRaw(pin: String, onResult: (Boolean) -> Unit) {
+        if (isVerifyingPin) return
+        isVerifyingPin = true
         viewModelScope.launch {
-            val s = prefs.getSnapshot()
-            val ok = CryptoManager.verifySecret(pin, s.pinSalt, s.pinHash)
-            onResult(ok)
+            try {
+                val ok = withContext(Dispatchers.Default) {
+                    val s = prefs.getSnapshot()
+                    CryptoManager.verifySecret(pin, s.pinSalt, s.pinHash)
+                }
+                onResult(ok)
+            } finally {
+                isVerifyingPin = false
+            }
         }
     }
 
@@ -253,20 +366,22 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
         recoveryAnswer: String? = null
     ) {
         viewModelScope.launch {
-            val salt = CryptoManager.generateSalt()
-            val hash = CryptoManager.hashSecret(pin, salt)
-            val encryptedLayout = PinKeypadHelper.encryptLayout(scrambledLayout)
-            prefs.setPinConfig(
-                enabled = true,
-                length = length,
-                hash = hash,
-                salt = salt,
-                encryptedKeypadLayout = encryptedLayout
-            )
-            if (!recoveryQuestion.isNullOrBlank() && !recoveryAnswer.isNullOrBlank()) {
-                val rSalt = CryptoManager.generateSalt()
-                val rHash = CryptoManager.hashSecret(recoveryAnswer.trim().lowercase(), rSalt)
-                prefs.setRecoveryQuestion(recoveryQuestion.trim(), rHash, rSalt)
+            withContext(Dispatchers.Default) {
+                val salt = CryptoManager.generateSalt()
+                val hash = CryptoManager.hashSecret(pin, salt)
+                val encryptedLayout = PinKeypadHelper.encryptLayout(scrambledLayout)
+                prefs.setPinConfig(
+                    enabled = true,
+                    length = length,
+                    hash = hash,
+                    salt = salt,
+                    encryptedKeypadLayout = encryptedLayout
+                )
+                if (!recoveryQuestion.isNullOrBlank() && !recoveryAnswer.isNullOrBlank()) {
+                    val rSalt = CryptoManager.generateSalt()
+                    val rHash = CryptoManager.hashSecret(recoveryAnswer.trim().lowercase(), rSalt)
+                    prefs.setRecoveryQuestion(recoveryQuestion.trim(), rHash, rSalt)
+                }
             }
             showBanner("PIN protection enabled")
         }
@@ -282,8 +397,10 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun verifyRecoveryAnswer(answer: String, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
-            val s = prefs.getSnapshot()
-            val ok = CryptoManager.verifySecret(answer.trim().lowercase(), s.recoveryAnswerSalt, s.recoveryAnswerHash)
+            val ok = withContext(Dispatchers.Default) {
+                val s = prefs.getSnapshot()
+                CryptoManager.verifySecret(answer.trim().lowercase(), s.recoveryAnswerSalt, s.recoveryAnswerHash)
+            }
             onResult(ok)
         }
     }
@@ -307,6 +424,26 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
     fun observeAlbumMedia(albumId: Long): Flow<List<MediaItem>> = repo.observeAlbumMedia(albumId)
     fun observeAlbum(albumId: Long): Flow<Album?> = repo.observeAlbumById(albumId)
     fun observeCollage(albumId: Long): Flow<List<CollageItem>> = repo.observeCollageItems(albumId)
+    fun observeMediaById(id: Long): Flow<MediaItem?> = repo.observeMediaById(id)
+
+    fun updateSearchFilter(transform: (SearchFilterState) -> SearchFilterState) {
+        _searchFilterState.value = transform(_searchFilterState.value)
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchFilterState.value = _searchFilterState.value.copy(query = query)
+    }
+
+    fun resetSearchFilters() {
+        _searchFilterState.value = _searchFilterState.value.resetFilters()
+    }
+
+    fun clearSearchSession() {
+        lastSearchQuery = ""
+        searchJob?.cancel()
+        _searchFilterState.value = SearchFilterState(sortKey = settings.value.gallerySortKey)
+        _searchResults.value = emptyList()
+    }
 
     fun startImport(uris: List<Uri>, albumId: Long?, newAlbumName: String? = null) {
         importer.startImportUris(uris, albumId, newAlbumName)
@@ -346,7 +483,8 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
     fun setReduceMotion(enabled: Boolean) = viewModelScope.launch { prefs.setReduceMotion(enabled) }
     fun setDefaultViewerFill(fill: Boolean) = viewModelScope.launch { prefs.setDefaultViewerFill(fill) }
     fun setHapticsEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setHapticsEnabled(enabled) }
-    fun setPreviewOnLongPress(enabled: Boolean) = viewModelScope.launch { prefs.setPreviewOnLongPress(enabled) }
+    fun setGallerySortKey(sortKey: VaultSortKey) = viewModelScope.launch { prefs.setGallerySortKey(sortKey) }
+    fun setGalleryPinchColumns(cols: Int) = viewModelScope.launch { prefs.setGalleryPinchColumns(cols) }
 
     fun setAutoThumbnailQuality(auto: Boolean) = viewModelScope.launch { prefs.setAutoThumbnailQuality(auto) }
     fun setThumbnailQualityTier(tier: ThumbnailQualityTier) = viewModelScope.launch { prefs.setThumbnailQualityTier(tier) }
@@ -371,6 +509,40 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
         showBanner("Launcher icon updated — refresh may take a moment")
     }
 
+    fun toggleShieldStorage(enable: Boolean) = viewModelScope.launch {
+        prefs.setShieldStorageEnabled(enable)
+        val snap = settings.value
+        if (!snap.encryptFilesAtRest) {
+            val targetMode = if (enable) StorageMode.SHIELD else StorageMode.PLAIN
+            migrator.migrateToMode(targetMode) { migrated ->
+                if (migrated > 0) {
+                    viewModelScope.launch(Dispatchers.Main) {
+                        container.imageLoader.memoryCache?.clear()
+                        _thumbVersion.value += 1
+                        refreshStorageMetrics()
+                    }
+                }
+            }
+        }
+        showBanner(if (enable) "Shield storage enabled" else "Shield storage disabled")
+    }
+
+    fun setSecureDelete(enabled: Boolean) = viewModelScope.launch {
+        prefs.setSecureDeleteEnabled(enabled)
+        showBanner(if (enabled) "Secure delete enabled" else "Secure delete disabled")
+    }
+
+    fun dismissDeviceWarning() = viewModelScope.launch {
+        prefs.setDeviceWarningDismissed(true)
+    }
+
+    fun markGalleryTipSeen() = viewModelScope.launch { prefs.markGalleryTipSeen() }
+    fun markViewerActionsTipSeen() = viewModelScope.launch { prefs.markViewerActionsTipSeen() }
+    fun resetFirstUseTips() = viewModelScope.launch {
+        prefs.resetFirstUseTips()
+        showBanner("Tips reset — they will appear once on next visit")
+    }
+
     fun toggleEncryptAtRest(enable: Boolean) = viewModelScope.launch {
         val label = if (enable) "Encrypting vault files..." else "Decrypting vault files..."
         _taskProgress.value = VaultTaskProgress(label, 0, 0)
@@ -380,6 +552,8 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
         _taskProgress.value = null
         container.imageLoader.memoryCache?.clear()
         _thumbVersion.value += 1
+        refreshStorageMetrics()
+        migrator.runIntegrityCheck()
         showBanner(if (enable) "Encrypted $count files (AES-256-GCM)" else "Decrypted $count files")
     }
 
@@ -460,12 +634,23 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
         showBanner("Trash emptied")
     }
     fun moveMediaToAlbum(ids: List<Long>, albumId: Long?) = viewModelScope.launch {
+        if (ids.isEmpty()) return@launch
+        if (ids.size > 50) showBanner("Moving ${ids.size} items…")
         repo.moveMediaToAlbum(ids, albumId)
-        showBanner("Moved ${ids.size} item(s)")
+        showBanner(if (ids.size == 1) "Moved 1 item" else "Moved ${ids.size} items")
     }
-    fun setMediaLocked(ids: List<Long>, locked: Boolean) = viewModelScope.launch {
-        repo.setMediaLocked(ids, locked)
-        showBanner(if (locked) "Locked ${ids.size} item(s)" else "Unlocked ${ids.size} item(s)")
+    fun createAlbumAndMove(ids: List<Long>, albumName: String) = viewModelScope.launch {
+        val clean = albumName.trim()
+        if (clean.isEmpty() || ids.isEmpty()) return@launch
+        if (ids.size > 50) showBanner("Moving ${ids.size} items…")
+        val newAlbumId = withContext(Dispatchers.IO) {
+            repo.createAlbum(clean).also { albId ->
+                repo.moveMediaToAlbum(ids, albId)
+            }
+        }
+        if (newAlbumId > 0L) {
+            showBanner("Moved ${ids.size} item(s) to \"$clean\"")
+        }
     }
     fun renameMedia(mediaId: Long, newName: String) = viewModelScope.launch {
         repo.renameMedia(mediaId, newName)
@@ -487,6 +672,27 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
         repo.setTagsForMedia(mediaId, TagRules.normalizeTagList(tags))
         if (!silent) showBanner("Tags updated")
     }
+    fun bulkAddTag(
+        mediaIds: List<Long>,
+        tagRaw: String,
+        onDone: ((Int) -> Unit)? = null
+    ) = viewModelScope.launch {
+        if (mediaIds.size > 20) showBanner("Tagging ${mediaIds.size} items…")
+        val updated = repo.addTagToMultipleMedia(mediaIds, tagRaw)
+        withContext(Dispatchers.Main) {
+            onDone?.invoke(updated)
+        }
+    }
+    fun bulkRemoveTag(
+        mediaIds: List<Long>,
+        tagRaw: String,
+        onDone: ((Int) -> Unit)? = null
+    ) = viewModelScope.launch {
+        val updated = repo.removeTagFromMultipleMedia(mediaIds, tagRaw)
+        withContext(Dispatchers.Main) {
+            onDone?.invoke(updated)
+        }
+    }
     fun inspectMediaDetails(item: MediaItem, albumName: String, onResult: (MediaDetailedMetadata) -> Unit) {
         viewModelScope.launch {
             val details = repo.metadataInspector.inspect(item, albumName)
@@ -506,6 +712,8 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
     fun exportItemsToGallery(
         items: List<MediaItem>,
         removeAfterExport: Boolean = false,
+        showBlockingDialog: Boolean = true,
+        onProgress: ((Int, Int) -> Unit)? = null,
         onComplete: ((exportedCount: Int, errorMessage: String?) -> Unit)? = null
     ) = viewModelScope.launch(Dispatchers.IO) {
         if (items.isEmpty()) {
@@ -515,25 +723,32 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
             if (onComplete == null) showBanner("Nothing to export")
             return@launch
         }
-        val showBlockingProgress = items.size > 1 || items.any { it.type == MediaType.VIDEO && it.size > 10L * 1024L * 1024L }
-        if (showBlockingProgress) {
+        val useBlocking = showBlockingDialog &&
+            (items.size > 1 || items.any { it.type == MediaType.VIDEO && it.size > 10L * 1024L * 1024L })
+        if (useBlocking) {
             _taskProgress.value = VaultTaskProgress("Exporting to gallery…", 0, items.size)
         }
+        var lastReportAt = 0L
         val exportedIds = runCatching {
             exporter.exportToGalleryDetailed(items) { cur, tot ->
-                if (showBlockingProgress) {
+                if (useBlocking) {
                     _taskProgress.value = VaultTaskProgress("Exporting to gallery…", cur, tot)
+                }
+                val now = System.currentTimeMillis()
+                if (onProgress != null && (cur == 1 || cur == tot || now - lastReportAt >= 600L)) {
+                    lastReportAt = now
+                    onProgress(cur, tot)
                 }
             }
         }.getOrElse { err ->
-            _taskProgress.value = null
+            if (useBlocking) _taskProgress.value = null
             withContext(Dispatchers.Main) {
                 onComplete?.invoke(0, err.message ?: "Export failed")
             }
             if (onComplete == null) _taskError.value = err.message ?: "Export failed"
             return@launch
         }
-        _taskProgress.value = null
+        if (useBlocking) _taskProgress.value = null
         if (exportedIds.isEmpty()) {
             withContext(Dispatchers.Main) {
                 onComplete?.invoke(0, "Could not export selected media")
@@ -550,6 +765,59 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
         if (onComplete == null) {
             showBanner("Exported ${exportedIds.size} item(s) to UMBRA Export")
         }
+    }
+
+    fun exportItemToUri(
+        item: MediaItem,
+        targetUri: Uri,
+        removeAfterExport: Boolean = false,
+        onComplete: ((Int, String?) -> Unit)? = null
+    ) = viewModelScope.launch(Dispatchers.IO) {
+        val ok = runCatching { exporter.exportItemToUri(item, targetUri) }.getOrDefault(false)
+        if (!ok) {
+            withContext(Dispatchers.Main) { onComplete?.invoke(0, "Could not save exported file") }
+            if (onComplete == null) _taskError.value = "Could not save exported file"
+            return@launch
+        }
+        if (removeAfterExport) {
+            repo.moveToTrash(listOf(item.id))
+        }
+        withContext(Dispatchers.Main) { onComplete?.invoke(1, null) }
+        if (onComplete == null) showBanner("Exported 1 item")
+    }
+
+    fun exportItemsToTreeUri(
+        items: List<MediaItem>,
+        treeUri: Uri,
+        removeAfterExport: Boolean = false,
+        onProgress: ((Int, Int) -> Unit)? = null,
+        onComplete: ((Int, String?) -> Unit)? = null
+    ) = viewModelScope.launch(Dispatchers.IO) {
+        if (items.isEmpty()) {
+            withContext(Dispatchers.Main) { onComplete?.invoke(0, "Nothing to export") }
+            return@launch
+        }
+        _taskProgress.value = VaultTaskProgress("Exporting files…", 0, items.size)
+        val exportedIds = runCatching {
+            exporter.exportItemsToTreeUri(items, treeUri) { cur, tot ->
+                _taskProgress.value = VaultTaskProgress("Exporting files…", cur, tot)
+                onProgress?.invoke(cur, tot)
+            }
+        }.getOrElse { err ->
+            _taskProgress.value = null
+            withContext(Dispatchers.Main) { onComplete?.invoke(0, err.message ?: "Export failed") }
+            return@launch
+        }
+        _taskProgress.value = null
+        if (exportedIds.isEmpty()) {
+            withContext(Dispatchers.Main) { onComplete?.invoke(0, "Could not export selected files") }
+            return@launch
+        }
+        if (removeAfterExport) {
+            repo.moveToTrash(exportedIds)
+        }
+        withContext(Dispatchers.Main) { onComplete?.invoke(exportedIds.size, null) }
+        if (onComplete == null) showBanner("Exported ${exportedIds.size} item(s)")
     }
 
     fun exportAlbumZip(albumName: String, items: List<MediaItem>, targetUri: Uri) = viewModelScope.launch(Dispatchers.IO) {
@@ -581,6 +849,7 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
                 sourceUri = sourceUri,
                 password = password,
                 encryptAtRest = snap.encryptFilesAtRest,
+                shieldEnabled = snap.shieldStorageEnabled,
                 thumbQuality = snap.effectiveThumbQuality
             ) { cur, tot ->
                 _taskProgress.value = VaultTaskProgress("Restoring backup...", cur, tot)
@@ -600,15 +869,13 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
         description: String = "",
         colorTag: Int = 0xFF2C2C35.toInt(),
         backgroundType: String = "inherit",
-        backgroundRef: String = "",
-        pin: String? = null
+        backgroundRef: String = ""
     ) = viewModelScope.launch {
-        repo.createAlbum(name, description, colorTag, backgroundType, backgroundRef, pin)
+        repo.createAlbum(name, description, colorTag, backgroundType, backgroundRef, null)
         showBanner("Album \"$name\" created")
     }
 
     fun updateAlbum(album: Album) = viewModelScope.launch { repo.updateAlbum(album) }
-    fun setAlbumPin(album: Album, pin: String?) = viewModelScope.launch { repo.setAlbumPin(album, pin) }
     fun deleteAlbum(albumId: Long, deleteMedia: Boolean) = viewModelScope.launch {
         repo.deleteAlbum(albumId, deleteMedia)
         showBanner("Album deleted")
@@ -662,10 +929,12 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
         item: MediaItem,
         rotationDegrees: Float,
         flipHorizontal: Boolean,
+        flipVertical: Boolean = false,
         brightness: Float,
         contrast: Float,
         saturation: Float,
         filter: EditFilter,
+        filterIntensity: Float = 1f,
         cropNormalized: RectF? = null,
         overwrite: Boolean,
         onDone: (MediaItem?) -> Unit
@@ -675,10 +944,12 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
                 item = item,
                 rotationDegrees = rotationDegrees,
                 flipHorizontal = flipHorizontal,
+                flipVertical = flipVertical,
                 brightness = brightness,
                 contrast = contrast,
                 saturation = saturation,
                 filter = filter,
+                filterIntensity = filterIntensity,
                 cropNormalized = cropNormalized,
                 overwriteOriginal = overwrite
             )
@@ -690,7 +961,7 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
                 onDone(saved)
             }
             if (saved != null) {
-                showBanner(if (overwrite) "Changes saved" else "Saved edited copy")
+                showBanner("Saved")
             } else {
                 showBanner("Could not save edited photo")
             }
@@ -706,10 +977,15 @@ class UmbraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearThumbCache() {
-        storage.clearThumbCache()
-        container.imageLoader.memoryCache?.clear()
-        _thumbVersion.value += 1
-        showBanner("Thumbnail cache cleared")
+        viewModelScope.launch(Dispatchers.IO) {
+            storage.clearThumbCache()
+            withContext(Dispatchers.Main) {
+                container.imageLoader.memoryCache?.clear()
+                _thumbVersion.value += 1
+            }
+            refreshStorageMetrics()
+            showBanner("Thumbnail cache cleared")
+        }
     }
 
     fun resetEntireVault() = viewModelScope.launch {

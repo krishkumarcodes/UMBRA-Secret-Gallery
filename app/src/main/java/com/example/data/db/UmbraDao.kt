@@ -57,6 +57,16 @@ interface UmbraDao {
     @Query("SELECT * FROM media_items WHERE isTrashed = 0 ORDER BY type ASC, dateTaken DESC, id DESC")
     fun pagingAllActiveType(): PagingSource<Int, MediaItem>
 
+    @Query(
+        """
+        SELECT m.* FROM media_items m
+        INNER JOIN media_fts f ON m.id = f.rowid
+        WHERE m.isTrashed = 0 AND media_fts MATCH :query
+        ORDER BY m.dateTaken DESC, m.id DESC
+        """
+    )
+    suspend fun searchActiveMediaFts(query: String): List<MediaItem>
+
     @Query("SELECT * FROM media_items WHERE isTrashed = 0 AND isFavorite = 1 ORDER BY dateTaken DESC, id DESC")
     fun observeFavorites(): Flow<List<MediaItem>>
 
@@ -66,7 +76,7 @@ interface UmbraDao {
     @Query("SELECT * FROM media_items WHERE isTrashed = 0 AND albumId = :albumId ORDER BY dateTaken DESC, id DESC")
     fun observeAlbumMedia(albumId: Long): Flow<List<MediaItem>>
 
-    @Query("SELECT * FROM media_items WHERE isTrashed = 0 ORDER BY dateImported DESC LIMIT :limit")
+    @Query("SELECT * FROM media_items WHERE isTrashed = 0 ORDER BY dateImported DESC, id DESC LIMIT :limit")
     fun observeRecentMedia(limit: Int): Flow<List<MediaItem>>
 
     @Query("SELECT * FROM media_items WHERE id = :id LIMIT 1")
@@ -132,9 +142,6 @@ interface UmbraDao {
     @Query("UPDATE media_items SET isFavorite = :favorite WHERE id IN (:ids)")
     suspend fun setFavorites(ids: List<Long>, favorite: Boolean)
 
-    @Query("UPDATE media_items SET locked = :locked WHERE id IN (:ids)")
-    suspend fun setMediaLocked(ids: List<Long>, locked: Boolean)
-
     @Query("UPDATE media_items SET lastPlayedPosition = :positionMs WHERE id = :mediaId")
     suspend fun updatePlaybackPosition(mediaId: Long, positionMs: Long)
 
@@ -144,6 +151,61 @@ interface UmbraDao {
     @Query("UPDATE media_items SET tags = :tags WHERE id = :mediaId")
     suspend fun updateMediaTags(mediaId: Long, tags: String)
 
+    // Shield & Storage Migration Queries
+    @Query(
+        """
+        SELECT * FROM media_items
+        WHERE storageMode != :targetMode OR physicalName = ''
+        ORDER BY id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getMediaNeedingStorageMigration(targetMode: Int, limit: Int): List<MediaItem>
+
+    @Query("SELECT COUNT(*) FROM media_items WHERE storageMode != :targetMode OR physicalName = ''")
+    suspend fun countMediaNeedingStorageMigration(targetMode: Int): Int
+
+    @Query("SELECT COUNT(*) FROM media_items")
+    suspend fun countAllMediaRows(): Int
+
+    @Query("SELECT physicalName FROM media_items WHERE physicalName != ''")
+    suspend fun getAllPhysicalNames(): List<String>
+
+    @Query(
+        """
+        UPDATE media_items
+        SET storageMode = :storageMode,
+            shieldSeed = :shieldSeed,
+            shieldRegion = :shieldRegion,
+            physicalName = :physicalName,
+            encrypted = :encrypted,
+            size = :size
+        WHERE id = :id
+        """
+    )
+    suspend fun updateMediaStorageFields(
+        id: Long,
+        storageMode: Int,
+        shieldSeed: ByteArray,
+        shieldRegion: Int,
+        physicalName: String,
+        encrypted: Boolean,
+        size: Long
+    )
+
+    @androidx.room.Transaction
+    suspend fun commitStorageMigrationRow(
+        id: Long,
+        storageMode: Int,
+        shieldSeed: ByteArray,
+        shieldRegion: Int,
+        physicalName: String,
+        encrypted: Boolean,
+        size: Long
+    ) {
+        updateMediaStorageFields(id, storageMode, shieldSeed, shieldRegion, physicalName, encrypted, size)
+    }
+
     // Album Queries
     @Query(
         """
@@ -152,12 +214,12 @@ interface UmbraDao {
             (SELECT COALESCE(SUM(m.size), 0) FROM media_items m WHERE m.albumId = a.id AND m.isTrashed = 0) AS totalSize,
             (SELECT MAX(m.dateTaken) FROM media_items m WHERE m.albumId = a.id AND m.isTrashed = 0) AS latestDate
         FROM albums a
-        ORDER BY a.pinned DESC, a.sortOrder ASC, a.createdAt DESC
+        ORDER BY a.pinned DESC, a.sortOrder ASC, a.createdAt DESC, a.id DESC
         """
     )
     fun observeAlbumsWithStats(): Flow<List<AlbumWithStats>>
 
-    @Query("SELECT * FROM albums ORDER BY pinned DESC, sortOrder ASC, createdAt DESC")
+    @Query("SELECT * FROM albums ORDER BY pinned DESC, sortOrder ASC, createdAt DESC, id DESC")
     suspend fun getAllAlbumsOnce(): List<Album>
 
     @Query("SELECT * FROM albums WHERE id = :id LIMIT 1")

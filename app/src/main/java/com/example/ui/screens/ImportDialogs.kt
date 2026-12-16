@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -63,6 +65,7 @@ import com.example.ui.components.PhIcon
 import com.example.ui.components.UmbraIcons
 import com.example.ui.components.UmbraSwitch
 import com.example.ui.theme.LocalUmbraTheme
+import com.example.ui.theme.SoraFontFamily
 import com.example.ui.theme.UmbraColors
 import com.example.ui.theme.UmbraTextStyles
 
@@ -76,7 +79,7 @@ fun ImportSourceDialog(
     onPickPhotosVideos: (destAlbumId: Long?, newAlbumName: String?) -> Unit,
     onPickFolder: () -> Unit,
     onPickFiles: (destAlbumId: Long?, newAlbumName: String?) -> Unit,
-    onCaptureCamera: (destAlbumId: Long?, newAlbumName: String?) -> Unit,
+    onCaptureCamera: (destAlbumId: Long?, newAlbumName: String?, isVideo: Boolean) -> Unit,
     onImportFromClipboard: (destAlbumId: Long?, newAlbumName: String?) -> Unit
 ) {
     val theme = LocalUmbraTheme.current
@@ -85,6 +88,7 @@ fun ImportSourceDialog(
     }
     var createNewAlbum by remember { mutableStateOf(false) }
     var newAlbumName by remember { mutableStateOf("") }
+    var showCameraTypeDialog by remember { mutableStateOf(false) }
 
     OverlayBottomSheet(
         key = "import_source_sheet",
@@ -215,7 +219,7 @@ fun ImportSourceDialog(
                     iconRes = UmbraIcons.Camera,
                     title = "Take photo or video",
                     subtitle = "Saved straight into UMBRA",
-                    onClick = { onCaptureCamera(targetAlbumId, targetNewName) }
+                    onClick = { showCameraTypeDialog = true }
                 )
                 HorizontalDivider(thickness = 1.dp, color = theme.hairline)
                 ImportActionRow(
@@ -224,6 +228,73 @@ fun ImportSourceDialog(
                     subtitle = "Paste or share from any app",
                     onClick = { onImportFromClipboard(targetAlbumId, targetNewName) }
                 )
+            }
+        }
+    }
+
+    if (showCameraTypeDialog) {
+        val targetAlbumId = if (createNewAlbum) null else selectedAlbumId
+        val targetNewName = if (createNewAlbum && newAlbumName.isNotBlank()) newAlbumName.trim() else null
+        OverlayDialog(
+            key = "import_camera_mode_dialog",
+            onDismiss = { showCameraTypeDialog = false }
+        ) {
+            Text(
+                text = "Capture directly to UMBRA",
+                style = UmbraTextStyles.TitleM,
+                color = theme.textPrimary
+            )
+            Text(
+                text = "Uses your system camera app and saves privately into UMBRA without adding a gallery copy.",
+                style = UmbraTextStyles.BodyM,
+                color = theme.textSecondary
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    tone = AppSurfaceTone.RAISED,
+                    onClick = {
+                        showCameraTypeDialog = false
+                        onCaptureCamera(targetAlbumId, targetNewName, false)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PhIcon(UmbraIcons.Camera, null, tint = theme.textPrimary, modifier = Modifier.size(22.dp))
+                        Text("Take photo", style = UmbraTextStyles.BodyLSemiBold, color = theme.textPrimary)
+                    }
+                }
+                AppSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    tone = AppSurfaceTone.RAISED,
+                    onClick = {
+                        showCameraTypeDialog = false
+                        onCaptureCamera(targetAlbumId, targetNewName, true)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PhIcon(UmbraIcons.VideoCamera, null, tint = theme.textPrimary, modifier = Modifier.size(22.dp))
+                        Text("Record video", style = UmbraTextStyles.BodyLSemiBold, color = theme.textPrimary)
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { showCameraTypeDialog = false }) {
+                    Text("Cancel", color = theme.textSecondary)
+                }
             }
         }
     }
@@ -308,6 +379,7 @@ fun ImportProgressOverlay(
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.88f))
                     .navigationBarsPadding()
+                    .displayCutoutPadding()
                     .padding(20.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -316,6 +388,7 @@ fun ImportProgressOverlay(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 520.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
@@ -371,7 +444,10 @@ fun ImportProgressOverlay(
                         } else {
                             Text(
                                 text = "${(progress * 100).toInt()}%",
-                                style = UmbraTextStyles.TitleL,
+                                style = UmbraTextStyles.TitleL.copy(
+                                    fontFamily = SoraFontFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = Color.White
                             )
                         }
@@ -379,7 +455,10 @@ fun ImportProgressOverlay(
 
                     Text(
                         text = "Importing ${state.current} of ${state.total}",
-                        style = UmbraTextStyles.TitleM,
+                        style = UmbraTextStyles.TitleM.copy(
+                            fontFamily = SoraFontFamily,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = Color.White
                     )
                     Text(

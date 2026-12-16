@@ -3,7 +3,9 @@ package com.example.ui.components
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,34 +18,39 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
@@ -51,17 +58,27 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import coil.size.Precision
+import coil.size.Size as CoilSize
+import com.example.UmbraApplication
 import com.example.data.db.MediaItem
 import com.example.data.db.MediaType
+import com.example.data.vault.ActiveBitmapPool
+import com.example.data.vault.OriginalImageDecoder
+import com.example.data.vault.VaultMediaKey
 import com.example.data.vault.VaultThumbKey
 import com.example.ui.theme.LocalUmbraTheme
+import com.example.ui.theme.SoraFontFamily
 import com.example.ui.theme.UmbraTextStyles
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -71,17 +88,39 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Pure, unit-testable contiguous range selection math used by drag-select. */
+object DragSelectMath {
+    fun computeDragRangeSelection(
+        orderedIds: List<Long>,
+        idIndexMap: Map<Long, Int>,
+        anchorId: Long,
+        targetId: Long,
+        preDragIds: Set<Long>,
+        isDeselectDrag: Boolean
+    ): Set<Long>? {
+        if (orderedIds.isEmpty()) return null
+        val aIdx = idIndexMap[anchorId] ?: return null
+        val tIdx = idIndexMap[targetId] ?: return null
+        val lo = min(aIdx, tIdx).coerceIn(0, orderedIds.lastIndex)
+        val hi = max(aIdx, tIdx).coerceIn(0, orderedIds.lastIndex)
+        val rangeSet = HashSet<Long>((hi - lo + 1).coerceAtLeast(1))
+        for (i in lo..hi) {
+            rangeSet.add(orderedIds[i])
+        }
+        return if (isDeselectDrag) preDragIds - rangeSet else preDragIds + rangeSet
+    }
+}
 
 @Stable
 class GridPeekState {
     var activeItem by mutableStateOf<MediaItem?>(null)
-    var dragDeltaY by mutableFloatStateOf(0f)
-    var slideOpenReady by mutableStateOf(false)
+    var isTransitioningToSelect by mutableStateOf(false)
 
-    fun dismiss() {
+    fun dismiss(toSelection: Boolean = false) {
+        isTransitioningToSelect = toSelection
         activeItem = null
-        dragDeltaY = 0f
-        slideOpenReady = false
     }
 }
 
@@ -99,6 +138,7 @@ data class GridMediaRect(
 interface GridInteractiveAdapter {
     fun visibleMediaRects(): List<GridMediaRect>
     fun viewportHeight(): Float
+    fun isScrollInProgress(): Boolean
     suspend fun scrollBy(delta: Float): Float
 }
 
@@ -121,7 +161,7 @@ private class LazyGridInteractiveAdapter(
     }
 
     override fun viewportHeight(): Float = state.layoutInfo.viewportSize.height.toFloat()
-
+    override fun isScrollInProgress(): Boolean = state.isScrollInProgress
     override suspend fun scrollBy(delta: Float): Float = state.scrollBy(delta)
 }
 
@@ -144,7 +184,7 @@ private class LazyStaggeredGridInteractiveAdapter(
     }
 
     override fun viewportHeight(): Float = state.layoutInfo.viewportSize.height.toFloat()
-
+    override fun isScrollInProgress(): Boolean = state.isScrollInProgress
     override suspend fun scrollBy(delta: Float): Float = state.scrollBy(delta)
 }
 
@@ -153,12 +193,11 @@ fun Modifier.umbraGridInteractive(
     gridState: LazyGridState,
     orderedIds: List<Long>,
     itemsById: Map<Long, MediaItem>,
-    peekEnabled: Boolean,
     selectionMode: Boolean,
     selectedIds: Set<Long>,
     peekState: GridPeekState,
+    rightHandleGuardDp: Dp = 0.dp,
     onTapItem: (MediaItem) -> Unit,
-    onOpenViewer: (MediaItem) -> Unit,
     onSelectionModeChange: (Boolean) -> Unit,
     onSelectedIdsChange: (Set<Long>) -> Unit
 ): Modifier = umbraGridInteractiveImpl(
@@ -166,12 +205,11 @@ fun Modifier.umbraGridInteractive(
     adapterKey = gridState,
     orderedIds = orderedIds,
     itemsById = itemsById,
-    peekEnabled = peekEnabled,
     selectionMode = selectionMode,
     selectedIds = selectedIds,
     peekState = peekState,
+    rightHandleGuardDp = rightHandleGuardDp,
     onTapItem = onTapItem,
-    onOpenViewer = onOpenViewer,
     onSelectionModeChange = onSelectionModeChange,
     onSelectedIdsChange = onSelectedIdsChange
 )
@@ -181,12 +219,11 @@ fun Modifier.umbraGridInteractive(
     staggeredGridState: LazyStaggeredGridState,
     orderedIds: List<Long>,
     itemsById: Map<Long, MediaItem>,
-    peekEnabled: Boolean,
     selectionMode: Boolean,
     selectedIds: Set<Long>,
     peekState: GridPeekState,
+    rightHandleGuardDp: Dp = 0.dp,
     onTapItem: (MediaItem) -> Unit,
-    onOpenViewer: (MediaItem) -> Unit,
     onSelectionModeChange: (Boolean) -> Unit,
     onSelectedIdsChange: (Set<Long>) -> Unit
 ): Modifier = umbraGridInteractiveImpl(
@@ -194,29 +231,27 @@ fun Modifier.umbraGridInteractive(
     adapterKey = staggeredGridState,
     orderedIds = orderedIds,
     itemsById = itemsById,
-    peekEnabled = peekEnabled,
     selectionMode = selectionMode,
     selectedIds = selectedIds,
     peekState = peekState,
+    rightHandleGuardDp = rightHandleGuardDp,
     onTapItem = onTapItem,
-    onOpenViewer = onOpenViewer,
     onSelectionModeChange = onSelectionModeChange,
     onSelectedIdsChange = onSelectedIdsChange
 )
 
 /**
- * Grid-level gesture coordinator handling:
- * - Single tap -> [onTapItem] (opens viewer or toggles selection)
- * - Short vertical/diagonal swipe -> yields immediately to lazy grid scrolling
- * - 2+ finger pinch -> yields immediately to column pinch-resize
- * - Hold (outside selection mode, peek enabled):
+ * Grid gesture coordinator:
+ * - Tap -> [onTapItem] (opens viewer or toggles selection)
+ * - Swiping/pinching -> yields immediately to lazy grid scrolling / column pinch
+ * - Hold (300ms, outside selection mode with peek enabled):
  *   - Shows [UmbraGridPeekHost] preview
- *   - Sliding straight UP >= 56dp & releasing -> opens full viewer
- *   - Dragging sideways or downward >= 32dp -> smoothly transitions into Hold-and-Drag range selection
- *     with automatic top/bottom edge scrolling
+ *   - Releasing without moving -> closes preview, nothing selected
+ *   - Moving > 12dp in ANY direction while holding -> fades preview (80ms), enters selection mode
+ *     with that anchor item selected, and continues contiguous reading-order drag-selection
  * - Hold (inside selection mode or peek disabled):
- *   - Immediately begins contiguous drag range select (or deselect if started on an already selected tile)
- *     with automatic top/bottom edge scrolling
+ *   - Starts drag range select immediately (unselecting if anchor was already selected)
+ *   - Edge auto-scroll within 80dp of top/bottom edge (up to ~1,200dp/s)
  */
 @Composable
 private fun Modifier.umbraGridInteractiveImpl(
@@ -224,12 +259,11 @@ private fun Modifier.umbraGridInteractiveImpl(
     adapterKey: Any,
     orderedIds: List<Long>,
     itemsById: Map<Long, MediaItem>,
-    peekEnabled: Boolean,
     selectionMode: Boolean,
     selectedIds: Set<Long>,
     peekState: GridPeekState,
+    rightHandleGuardDp: Dp,
     onTapItem: (MediaItem) -> Unit,
-    onOpenViewer: (MediaItem) -> Unit,
     onSelectionModeChange: (Boolean) -> Unit,
     onSelectedIdsChange: (Set<Long>) -> Unit
 ): Modifier {
@@ -237,10 +271,15 @@ private fun Modifier.umbraGridInteractiveImpl(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    val openThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
-    val dragSelectSwitchPx = remember(density) { with(density) { 32.dp.toPx() } }
-    val edgeZonePx = remember(density) { with(density) { 64.dp.toPx() } }
-    val maxAutoScrollPx = remember(density) { with(density) { 22.dp.toPx() } }
+    val scrollSlopPx = remember(density) { with(density) { GridGestureStateMachine.SCROLL_SLOP_DP.dp.toPx() } }
+    val dragSelectSwitchPx = remember(density) { with(density) { GridGestureStateMachine.PEEK_TO_DRAG_DP.dp.toPx() } }
+    val edgeZonePx = remember(density) { with(density) { 80.dp.toPx() } }
+    val maxAutoScrollPerFramePx = remember(density) { with(density) { (1200f / 60f).dp.toPx() } }
+    val sideBackGuardPx = remember(density) { with(density) { GridGestureStateMachine.EDGE_BACK_GUARD_DP.dp.toPx() } }
+    val rightGuardPx = remember(density, rightHandleGuardDp) {
+        with(density) { max(GridGestureStateMachine.EDGE_BACK_GUARD_DP, rightHandleGuardDp.value).dp.toPx() }
+    }
+
     val idIndexMap = remember(orderedIds) {
         HashMap<Long, Int>(orderedIds.size).apply {
             orderedIds.forEachIndexed { idx, id -> put(id, idx) }
@@ -250,13 +289,19 @@ private fun Modifier.umbraGridInteractiveImpl(
     val currentOrderedIds by rememberUpdatedState(orderedIds)
     val currentIdIndexMap by rememberUpdatedState(idIndexMap)
     val currentItemsById by rememberUpdatedState(itemsById)
-    val currentPeekEnabled by rememberUpdatedState(peekEnabled)
     val currentSelectionMode by rememberUpdatedState(selectionMode)
     val currentSelectedIds by rememberUpdatedState(selectedIds)
     val currentOnTapItem by rememberUpdatedState(onTapItem)
-    val currentOnOpenViewer by rememberUpdatedState(onOpenViewer)
     val currentOnSelectionModeChange by rememberUpdatedState(onSelectionModeChange)
     val currentOnSelectedIdsChange by rememberUpdatedState(onSelectedIdsChange)
+
+    LaunchedEffect(adapter) {
+        snapshotFlow { adapter.isScrollInProgress() }.collect { scrolling ->
+            if (scrolling && peekState.activeItem != null) {
+                peekState.dismiss(toSelection = false)
+            }
+        }
+    }
 
     fun hitExactMediaId(pos: Offset): Long? {
         return adapter.visibleMediaRects().firstOrNull { r ->
@@ -288,15 +333,18 @@ private fun Modifier.umbraGridInteractiveImpl(
         return bestId
     }
 
-    return this.pointerInput(adapterKey) {
-        val touchSlop = viewConfiguration.touchSlop
+    return this.pointerInput(adapterKey, rightGuardPx) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val startPos = down.position
+            // Ignore system edge back gestures (16dp) & right-edge fast scroller handle zone (28dp)
+            if (GridGestureStateMachine.isInsideEdgeGuard(startPos.x, size.width.toFloat(), sideBackGuardPx, rightGuardPx)) {
+                return@awaitEachGesture
+            }
             val initialHitId = hitExactMediaId(startPos) ?: return@awaitEachGesture
             val initialItem = currentItemsById[initialHitId] ?: return@awaitEachGesture
 
-            val holdTimeoutMs = if (currentSelectionMode || !currentPeekEnabled) 170L else 270L
+            val holdTimeoutMs = GridGestureStateMachine.HOLD_TIMEOUT_MS
             var releasedEarly = false
             var movedPastSlop = false
             var abortedMultiTouch = false
@@ -315,14 +363,14 @@ private fun Modifier.umbraGridInteractiveImpl(
                             releasedEarly = true
                             break
                         }
-                        if (hypot(change.position.x - startPos.x, change.position.y - startPos.y) > touchSlop) {
+                        if (hypot(change.position.x - startPos.x, change.position.y - startPos.y) > scrollSlopPx) {
                             movedPastSlop = true
                             break
                         }
                     }
                 }
             } catch (_: PointerEventTimeoutCancellationException) {
-                // Hold threshold reached without scrolling or pinching
+                // Hold confirmed without scrolling or pinching
             }
 
             if (abortedMultiTouch || movedPastSlop) {
@@ -333,7 +381,6 @@ private fun Modifier.umbraGridInteractiveImpl(
                 return@awaitEachGesture
             }
 
-            // Hold confirmed!
             val anchorIdx = currentIdIndexMap[initialHitId] ?: -1
             var isDraggingSelect = false
             var isPeeking = false
@@ -347,23 +394,25 @@ private fun Modifier.umbraGridInteractiveImpl(
             fun applyRangeSelection(targetId: Long, emitTick: Boolean) {
                 val ids = currentOrderedIds
                 val idxMap = currentIdIndexMap
-                val aIdx = if (anchorIdx >= 0) anchorIdx else (idxMap[initialHitId] ?: return)
-                val tIdx = idxMap[targetId] ?: return
-                val lo = min(aIdx, tIdx).coerceIn(0, ids.lastIndex)
-                val hi = max(aIdx, tIdx).coerceIn(0, ids.lastIndex)
-                val rangeSet = HashSet<Long>((hi - lo + 1).coerceAtLeast(1))
-                for (i in lo..hi) {
-                    rangeSet.add(ids[i])
-                }
-                val nextSet = if (isDeselectDrag) preDragIds - rangeSet else preDragIds + rangeSet
-                if (emitTick) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastTickTimeMs >= 26L) {
-                        lastTickTimeMs = now
-                        haptics.tick()
+                val anchorKey = if (anchorIdx in ids.indices) ids[anchorIdx] else initialHitId
+                val nextSet = DragSelectMath.computeDragRangeSelection(
+                    orderedIds = ids,
+                    idIndexMap = idxMap,
+                    anchorId = anchorKey,
+                    targetId = targetId,
+                    preDragIds = preDragIds,
+                    isDeselectDrag = isDeselectDrag
+                ) ?: return
+                if (nextSet != currentSelectedIds) {
+                    if (emitTick) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTickTimeMs >= 30L) {
+                            lastTickTimeMs = now
+                            haptics.tick()
+                        }
                     }
+                    currentOnSelectedIdsChange(nextSet)
                 }
-                currentOnSelectedIdsChange(nextSet)
             }
 
             fun startDragSelection(initialTargetId: Long) {
@@ -384,12 +433,12 @@ private fun Modifier.umbraGridInteractiveImpl(
                         val y = currentPointerPos.y
                         val scrollDelta = when {
                             y < edgeZonePx -> {
-                                val factor = ((edgeZonePx - y) / edgeZonePx).coerceIn(0.15f, 1.4f)
-                                -maxAutoScrollPx * factor
+                                val factor = ((edgeZonePx - y) / edgeZonePx).coerceIn(0.08f, 1f)
+                                -maxAutoScrollPerFramePx * factor
                             }
                             y > vpH - edgeZonePx -> {
-                                val factor = ((y - (vpH - edgeZonePx)) / edgeZonePx).coerceIn(0.15f, 1.4f)
-                                maxAutoScrollPx * factor
+                                val factor = ((y - (vpH - edgeZonePx)) / edgeZonePx).coerceIn(0.08f, 1f)
+                                maxAutoScrollPerFramePx * factor
                             }
                             else -> 0f
                         }
@@ -408,11 +457,10 @@ private fun Modifier.umbraGridInteractiveImpl(
             }
 
             haptics.bump()
-            if (!currentSelectionMode && currentPeekEnabled) {
+            if (!currentSelectionMode) {
                 isPeeking = true
+                peekState.isTransitioningToSelect = false
                 peekState.activeItem = initialItem
-                peekState.dragDeltaY = 0f
-                peekState.slideOpenReady = false
             } else {
                 startDragSelection(initialHitId)
             }
@@ -422,7 +470,7 @@ private fun Modifier.umbraGridInteractiveImpl(
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val pressed = event.changes.filter { it.pressed }
                     if (pressed.size >= 2) {
-                        if (isPeeking) peekState.dismiss()
+                        if (isPeeking) peekState.dismiss(toSelection = false)
                         break
                     }
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -430,12 +478,7 @@ private fun Modifier.umbraGridInteractiveImpl(
 
                     if (!change.pressed) {
                         if (isPeeking) {
-                            val shouldOpen = peekState.slideOpenReady
-                            peekState.dismiss()
-                            if (shouldOpen) {
-                                haptics.confirm()
-                                currentOnOpenViewer(initialItem)
-                            }
+                            peekState.dismiss(toSelection = false)
                         }
                         break
                     }
@@ -445,24 +488,13 @@ private fun Modifier.umbraGridInteractiveImpl(
                     if (isPeeking) {
                         val dx = change.position.x - startPos.x
                         val dy = change.position.y - startPos.y
-                        val dist = hypot(dx, dy)
-                        val isUpwardOpenMotion = dy < 0f && abs(dy) > abs(dx) * 1.15f
-
-                        if (dist >= dragSelectSwitchPx && !isUpwardOpenMotion) {
-                            // Dragged sideways/down during peek -> transition directly to sweep range selection!
+                        if (hypot(dx, dy) > dragSelectSwitchPx) {
                             isPeeking = false
-                            peekState.dismiss()
+                            peekState.dismiss(toSelection = true)
                             haptics.bump()
                             val hovered = findClosestMediaId(change.position) ?: initialHitId
                             lastHoveredId = hovered
                             startDragSelection(hovered)
-                        } else {
-                            peekState.dragDeltaY = dy
-                            val nowReady = dy <= -openThresholdPx && isUpwardOpenMotion
-                            if (nowReady != peekState.slideOpenReady) {
-                                peekState.slideOpenReady = nowReady
-                                if (nowReady) haptics.tick()
-                            }
                         }
                     } else if (isDraggingSelect) {
                         val hovered = findClosestMediaId(change.position)
@@ -474,7 +506,7 @@ private fun Modifier.umbraGridInteractiveImpl(
                 }
             } finally {
                 autoScrollJob?.cancel()
-                if (isPeeking) peekState.dismiss()
+                if (isPeeking) peekState.dismiss(toSelection = false)
             }
         }
     }
@@ -482,43 +514,40 @@ private fun Modifier.umbraGridInteractiveImpl(
 
 /**
  * Touch handler for standalone tiles (LazyRow / LazyColumn circles):
- * - Outside selection mode: tap opens item; pressing & holding 280ms triggers [GridPeekState].
- *   Sliding UP opens full viewer; dragging sideways/down calls [onEnterSelection] if supplied.
- * - Inside selection mode: tap toggles selection; long-press calls [onSelectionLongPress].
+ * - Tap -> [onTap]
+ * - Hold 280ms (outside selection mode) -> opens [GridPeekState] preview
+ * - Release -> closes preview
+ * - Move > 14dp while holding -> fades preview (80ms) and triggers [onEnterSelection]
  */
 @Composable
 fun Modifier.gridPeekGesture(
     item: MediaItem,
-    peekEnabled: Boolean,
     selectionMode: Boolean,
     peekState: GridPeekState,
     onTap: () -> Unit,
-    onOpenViewer: (MediaItem) -> Unit,
     onEnterSelection: ((MediaItem) -> Unit)? = null,
     onSelectionLongPress: (() -> Unit)? = null
 ): Modifier {
     val haptics = LocalUmbraHaptics.current
     val density = LocalDensity.current
-    val openThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
-    val dragSwitchPx = remember(density) { with(density) { 36.dp.toPx() } }
+    val scrollSlopPx = remember(density) { with(density) { GridGestureStateMachine.SCROLL_SLOP_DP.dp.toPx() } }
+    val dragSwitchPx = remember(density) { with(density) { GridGestureStateMachine.PEEK_TO_DRAG_DP.dp.toPx() } }
     val currentOnTap by rememberUpdatedState(onTap)
-    val currentOnOpenViewer by rememberUpdatedState(onOpenViewer)
     val currentOnEnterSelection by rememberUpdatedState(onEnterSelection)
     val currentOnSelLong by rememberUpdatedState(onSelectionLongPress)
     val currentItem by rememberUpdatedState(item)
 
-    return this.pointerInput(item.id, peekEnabled, selectionMode) {
-        val touchSlop = viewConfiguration.touchSlop
+    return this.pointerInput(item.id, selectionMode) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val startPos = down.position
             var peeking = false
             var movedPastSlop = false
 
-            if (!selectionMode && peekEnabled) {
+            if (!selectionMode) {
                 var releasedEarly = false
                 try {
-                    withTimeout(280L) {
+                    withTimeout(GridGestureStateMachine.HOLD_TIMEOUT_MS) {
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -527,7 +556,7 @@ fun Modifier.gridPeekGesture(
                                 break
                             }
                             val dist = hypot(change.position.x - startPos.x, change.position.y - startPos.y)
-                            if (dist > touchSlop) {
+                            if (dist > scrollSlopPx) {
                                 movedPastSlop = true
                                 break
                             }
@@ -541,9 +570,8 @@ fun Modifier.gridPeekGesture(
                 } catch (_: PointerEventTimeoutCancellationException) {
                     peeking = true
                     haptics.bump()
+                    peekState.isTransitioningToSelect = false
                     peekState.activeItem = currentItem
-                    peekState.dragDeltaY = 0f
-                    peekState.slideOpenReady = false
                 }
 
                 if (peeking) {
@@ -552,42 +580,27 @@ fun Modifier.gridPeekGesture(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (change.pressed) {
                             change.consume()
-                            val dx = change.position.x - startPos.x
-                            val dy = change.position.y - startPos.y
-                            val dist = hypot(dx, dy)
-                            val upwardMotion = dy < 0f && abs(dy) > abs(dx) * 1.15f
+                            val dist = hypot(change.position.x - startPos.x, change.position.y - startPos.y)
                             val enterSel = currentOnEnterSelection
-                            if (enterSel != null && dist >= dragSwitchPx && !upwardMotion) {
-                                peekState.dismiss()
+                            if (enterSel != null && dist > dragSwitchPx) {
+                                peekState.dismiss(toSelection = true)
                                 haptics.bump()
                                 enterSel(currentItem)
                                 return@awaitEachGesture
                             }
-                            peekState.dragDeltaY = dy
-                            val nowReady = dy <= -openThresholdPx && upwardMotion
-                            if (nowReady != peekState.slideOpenReady) {
-                                peekState.slideOpenReady = nowReady
-                                if (nowReady) haptics.tick()
-                            }
                         } else {
-                            val shouldOpen = peekState.slideOpenReady
-                            val target = currentItem
-                            peekState.dismiss()
-                            if (shouldOpen) {
-                                haptics.confirm()
-                                currentOnOpenViewer(target)
-                            }
+                            peekState.dismiss(toSelection = false)
                             return@awaitEachGesture
                         }
                     }
-                    peekState.dismiss()
+                    peekState.dismiss(toSelection = false)
                 }
             } else {
                 var triggeredLong = false
-                if (!selectionMode && currentOnSelLong != null || (selectionMode && currentOnSelLong != null)) {
+                if (currentOnSelLong != null) {
                     var releasedEarly = false
                     try {
-                        withTimeout(viewConfiguration.longPressTimeoutMillis) {
+                        withTimeout(GridGestureStateMachine.HOLD_TIMEOUT_MS) {
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -596,7 +609,7 @@ fun Modifier.gridPeekGesture(
                                     break
                                 }
                                 val dist = hypot(change.position.x - startPos.x, change.position.y - startPos.y)
-                                if (dist > touchSlop) {
+                                if (dist > scrollSlopPx) {
                                     movedPastSlop = true
                                     break
                                 }
@@ -617,7 +630,7 @@ fun Modifier.gridPeekGesture(
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         val dist = hypot(change.position.x - startPos.x, change.position.y - startPos.y)
-                        if (dist > touchSlop) movedPastSlop = true
+                        if (dist > scrollSlopPx) movedPastSlop = true
                         if (!change.pressed) {
                             if (!movedPastSlop) currentOnTap()
                             break
@@ -630,197 +643,266 @@ fun Modifier.gridPeekGesture(
 }
 
 /**
- * High-resolution (`1536px`, >=92% WebP) bounded peek preview card over a 62% black scrim.
- * Bounded dynamically via [BoxWithConstraints] so portrait/tall images never push header pills
- * or metadata off-screen on compact viewports or landscape foldables.
+ * Long-press preview card:
+ * - Instant 1536px q92 tier -> swaps to Stage 2 exact screen-fit original decode when ready
+ * - Aspect-fit inside max(88% screen width) x max(68% screen height), >= 20dp safe margin
+ * - 32dp rounded card, 1dp gradient hairline, surface backing (for transparent PNGs), 60% black scrim
+ * - Standalone 56dp rounded info capsule 12dp below card with Sora numbers + favorite heart
  */
 @Composable
 fun UmbraGridPeekHost(
     state: GridPeekState,
     thumbVersion: Int = 0
 ) {
-    val item = state.activeItem ?: return
     val theme = LocalUmbraTheme.current
     val context = LocalContext.current
-    val enterAnim = remember(item.id) { Animatable(if (theme.reduceMotion) 1f else 0f) }
+    val density = LocalDensity.current
+    val storage = remember(context) {
+        (context.applicationContext as UmbraApplication).container.storageManager
+    }
 
-    LaunchedEffect(item.id) {
-        if (!theme.reduceMotion) {
-            enterAnim.animateTo(1f, tween(durationMillis = 120, easing = FastOutSlowInEasing))
+    var renderedItem by remember { mutableStateOf<MediaItem?>(null) }
+    val anim = remember { Animatable(0f) }
+
+    LaunchedEffect(state.activeItem, state.isTransitioningToSelect, theme.reduceMotion) {
+        val target = state.activeItem
+        if (target != null) {
+            val isNew = renderedItem?.id != target.id
+            renderedItem = target
+            if (theme.reduceMotion) {
+                anim.snapTo(1f)
+            } else {
+                if (isNew) anim.snapTo(0f)
+                anim.animateTo(1f, tween(durationMillis = 140, easing = FastOutSlowInEasing))
+            }
+        } else if (renderedItem != null) {
+            if (!theme.reduceMotion) {
+                val exitMs = if (state.isTransitioningToSelect) {
+                    GridGestureStateMachine.PEEK_TO_SELECT_FADE_MS.toInt()
+                } else 100
+                anim.animateTo(0f, tween(durationMillis = exitMs, easing = FastOutSlowInEasing))
+            }
+            renderedItem = null
         }
     }
 
-    OverlayFullscreen(
-        key = "grid_peek_preview_${item.id}",
-        onDismiss = { state.dismiss() }
-    ) {
-        val rawRatio = remember(item.id, item.width, item.height) {
-            if (item.width > 0 && item.height > 0) {
-                (item.width.toFloat() / item.height.toFloat()).coerceIn(0.45f, 2.2f)
-            } else 1f
-        }
-        val liftPx = (state.dragDeltaY.coerceIn(-160f, 30f)) * 0.35f
+    val item = renderedItem ?: return
 
+    OverlayFullscreen(
+        key = "grid_peek_preview",
+        onDismiss = { state.dismiss(toSelection = false) }
+    ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.62f * enterAnim.value))
+                .background(Color.Black.copy(alpha = 0.60f * anim.value))
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .displayCutoutPadding()
+                .padding(horizontal = 20.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center
         ) {
-            val maxCardW = (maxWidth * 0.88f).coerceAtMost(420.dp)
-            val maxImgH = (maxHeight - 156.dp).coerceAtLeast(180.dp)
-            var imgW = maxCardW
-            var imgH = imgW / rawRatio
-            if (imgH > maxImgH) {
-                imgH = maxImgH
-                imgW = (imgH * rawRatio).coerceAtLeast(180.dp).coerceAtMost(maxCardW)
+            val maxCardW = (maxWidth * 0.88f).coerceAtMost(640.dp).coerceAtMost(maxWidth)
+            val maxCardH = (maxHeight * 0.68f).coerceAtMost((maxHeight - 84.dp).coerceAtLeast(160.dp))
+            val ratio = remember(item.id, item.width, item.height) {
+                if (item.width > 0 && item.height > 0) {
+                    (item.width.toFloat() / item.height.toFloat()).coerceIn(0.15f, 8f)
+                } else 1f
             }
-            val cardW = imgW.coerceAtLeast(248.dp)
+
+            var cardW = maxCardW
+            var cardH = cardW / ratio
+            if (cardH > maxCardH) {
+                cardH = maxCardH
+                cardW = (cardH * ratio).coerceAtMost(maxCardW)
+            }
+            cardW = cardW.coerceAtLeast(minOf(72.dp, maxCardW))
+            cardH = cardH.coerceAtLeast(minOf(72.dp, maxCardH))
+
+            val cardWPx = with(density) { cardW.toPx() }.roundToInt().coerceAtLeast(64)
+            val cardHPx = with(density) { cardH.toPx() }.roundToInt().coerceAtLeast(64)
+
+            val isAnimatedOrVector = remember(item.id, item.extension, item.mime) {
+                OriginalImageDecoder.isAnimatedOrVector(item)
+            }
+            var stage2Entry by remember(item.id, thumbVersion, cardWPx, cardHPx) {
+                mutableStateOf<ActiveBitmapPool.PooledBitmap?>(null)
+            }
+            DisposableEffect(item.id, thumbVersion, cardWPx, cardHPx) {
+                onDispose {
+                    ActiveBitmapPool.release(stage2Entry)
+                    stage2Entry = null
+                }
+            }
+            LaunchedEffect(item.id, thumbVersion, cardWPx, cardHPx, isAnimatedOrVector) {
+                if (isAnimatedOrVector || item.type != MediaType.IMAGE) return@LaunchedEffect
+                val decoded = OriginalImageDecoder.decodeStage2ScreenFit(
+                    context = context,
+                    storage = storage,
+                    item = item,
+                    thumbVersion = thumbVersion,
+                    targetBoxWidthPx = cardWPx,
+                    targetBoxHeightPx = cardHPx,
+                    allowHardware = true,
+                    surface = "Preview"
+                )
+                if (decoded != null) {
+                    val prev = stage2Entry
+                    stage2Entry = decoded
+                    if (prev != null && prev !== decoded) {
+                        ActiveBitmapPool.release(prev)
+                    }
+                }
+            }
+
+            val cardShape = RoundedCornerShape(32.dp)
+            val borderBrush = remember(theme.isDark) {
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+                )
+            }
 
             Column(
-                modifier = Modifier
-                    .width(cardW)
-                    .graphicsLayer {
-                        val s = 0.92f + 0.08f * enterAnim.value + (if (state.slideOpenReady) 0.02f else 0f)
-                        scaleX = s
-                        scaleY = s
-                        translationY = liftPx
-                        alpha = enterAnim.value
-                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.graphicsLayer {
+                    val s = if (state.activeItem != null) 0.94f + 0.06f * anim.value else 1f
+                    scaleX = s
+                    scaleY = s
+                    alpha = anim.value
+                }
             ) {
-                GlassSurface(
-                    shape = CircleShape,
-                    overPhoto = true,
-                    tintOverride = if (state.slideOpenReady) Color.White else null,
-                    borderColorOverride = if (state.slideOpenReady) Color.White else null
+                Box(
+                    modifier = Modifier
+                        .size(width = cardW, height = cardH)
+                        .clip(cardShape)
+                        .background(theme.surface)
+                        .border(BorderStroke(1.dp, borderBrush), cardShape),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        PhIcon(
-                            resId = UmbraIcons.ArrowUpRight,
-                            contentDescription = null,
-                            tint = if (state.slideOpenReady) Color(0xFF0A0A0C) else Color.White,
-                            modifier = Modifier.size(14.dp)
+                    val stage1Req = remember(item.id, thumbVersion, context) {
+                        ImageRequest.Builder(context)
+                            .data(
+                                VaultThumbKey(
+                                    item = item,
+                                    targetTierPx = 1536,
+                                    version = thumbVersion,
+                                    forceFullTier = true
+                                )
+                            )
+                            .bitmapConfig(Bitmap.Config.ARGB_8888)
+                            .precision(Precision.EXACT)
+                            .crossfade(false)
+                            .build()
+                    }
+                    val stage1Painter = rememberAsyncImagePainter(model = stage1Req)
+                    LaunchedEffect(stage1Painter.state, item.id) {
+                        if (stage1Painter.state is AsyncImagePainter.State.Success) {
+                            OriginalImageDecoder.debugLogStage(1, item, "Preview", "tier=1536")
+                        }
+                    }
+
+                    Image(
+                        painter = stage1Painter,
+                        contentDescription = item.originalName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    if (isAnimatedOrVector) {
+                        val animReq = remember(item.uuid, thumbVersion, context) {
+                            ImageRequest.Builder(context)
+                                .data(VaultMediaKey(item = item, version = thumbVersion))
+                                .size(CoilSize.ORIGINAL)
+                                .precision(Precision.EXACT)
+                                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                                .build()
+                        }
+                        val fullPainter = rememberAsyncImagePainter(model = animReq)
+                        val fullAlpha by animateFloatAsState(
+                            targetValue = if (fullPainter.state is AsyncImagePainter.State.Success) 1f else 0f,
+                            animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 100),
+                            label = "peek_anim_alpha"
                         )
-                        Text(
-                            text = if (state.slideOpenReady) "Release to open" else "Slide up to open · Drag to select",
-                            style = UmbraTextStyles.Caption,
-                            fontWeight = FontWeight.Medium,
-                            color = if (state.slideOpenReady) Color(0xFF0A0A0C) else Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Image(
+                            painter = fullPainter,
+                            contentDescription = item.originalName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = fullAlpha }
                         )
+                    } else {
+                        val currentS2 = stage2Entry
+                        val s2Ready = currentS2 != null && !currentS2.bitmap.isRecycled
+                        val s2Alpha by animateFloatAsState(
+                            targetValue = if (s2Ready) 1f else 0f,
+                            animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 100),
+                            label = "peek_stage2_alpha"
+                        )
+                        if (s2Ready) {
+                            Image(
+                                bitmap = currentS2.bitmap.asImageBitmap(),
+                                contentDescription = item.originalName,
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.High,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = s2Alpha }
+                            )
+                        }
+                    }
+
+                    if (item.type == MediaType.VIDEO) {
+                        GlassSurface(
+                            shape = CircleShape,
+                            overPhoto = true,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                PhIcon(
+                                    resId = UmbraIcons.Play,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = FormatUtils.formatDuration(item.duration),
+                                    style = UmbraTextStyles.NumeralsBadge,
+                                    color = Color.White
+                                )
+                            }
+                        }
                     }
                 }
 
-                AppSurface(
-                    shape = RoundedCornerShape(26.dp),
-                    tone = AppSurfaceTone.OPAQUE_SHEET,
-                    modifier = Modifier.fillMaxWidth()
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Standalone Info Capsule (56dp tall, rounded, 92% surface, Sora numerals, favorite heart)
+                val capsuleBorder = remember(theme.isDark) {
+                    val base = if (theme.isDark) Color.White else Color.Black
+                    Brush.linearGradient(listOf(base.copy(alpha = 0.16f), base.copy(alpha = 0.04f)))
+                }
+                Box(
+                    modifier = Modifier
+                        .widthIn(min = minOf(220.dp, maxCardW), max = maxCardW)
+                        .height(56.dp)
+                        .clip(CircleShape)
+                        .background(theme.surface.copy(alpha = 0.92f), CircleShape)
+                        .border(BorderStroke(1.dp, capsuleBorder), CircleShape)
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val mediaShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(imgH)
-                                .clip(mediaShape)
-                                .background(Color(0xFF070709)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val hiReq = remember(item.id, thumbVersion, context) {
-                                ImageRequest.Builder(context)
-                                    .data(VaultThumbKey(item = item, targetTierPx = 1536, version = thumbVersion))
-                                    .bitmapConfig(Bitmap.Config.ARGB_8888)
-                                    .precision(Precision.EXACT)
-                                    .crossfade(false)
-                                    .build()
-                            }
-                            val hiPainter = rememberAsyncImagePainter(model = hiReq)
-                            val loPainter = rememberAsyncImagePainter(
-                                model = VaultThumbKey(item = item, targetTierPx = 384, version = thumbVersion)
-                            )
-
-                            if (hiPainter.state !is AsyncImagePainter.State.Success) {
-                                Image(
-                                    painter = loPainter,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Image(
-                                painter = hiPainter,
-                                contentDescription = item.originalName,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
-                            )
-
-                            if (item.isFavorite) {
-                                GlassSurface(
-                                    shape = CircleShape,
-                                    overPhoto = true,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(10.dp)
-                                        .size(28.dp)
-                                ) {
-                                    PhIcon(
-                                        resId = UmbraIcons.HeartFill,
-                                        contentDescription = "Favorite",
-                                        tint = Color(0xFFFF6B6B),
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .size(14.dp)
-                                    )
-                                }
-                            }
-
-                            if (item.type == MediaType.VIDEO) {
-                                GlassSurface(
-                                    shape = CircleShape,
-                                    overPhoto = true,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(12.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        PhIcon(
-                                            resId = UmbraIcons.Play,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = FormatUtils.formatDuration(item.duration),
-                                            style = UmbraTextStyles.NumeralsBadge,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 12.dp)
-                        ) {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
                                 text = item.originalName,
                                 style = UmbraTextStyles.BodyM,
@@ -829,32 +911,64 @@ fun UmbraGridPeekHost(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            val metaLine = buildString {
-                                append(FormatUtils.formatFullDate(item.dateTaken))
-                                if (item.extension.isNotBlank()) {
-                                    append(" · ")
-                                    append(item.extension.uppercase())
-                                }
-                                if (item.width > 0 && item.height > 0) {
-                                    append(" · ")
-                                    append("${item.width}×${item.height}")
-                                }
-                                if (item.size > 0L) {
-                                    append(" · ")
-                                    append(FormatUtils.formatBytes(item.size))
-                                }
+                            val metaAnnotated = remember(item.id, item.dateTaken, item.width, item.height, item.size) {
+                                buildPeekMetadataLine(item)
                             }
                             Text(
-                                text = metaLine,
+                                text = metaAnnotated,
                                 style = UmbraTextStyles.Caption,
                                 color = theme.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        if (item.isFavorite) {
+                            PhIcon(
+                                resId = UmbraIcons.HeartFill,
+                                contentDescription = "Favorite",
+                                tint = Color(0xFFFF6B6B),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+private fun buildPeekMetadataLine(item: MediaItem): AnnotatedString {
+    val dateStr = FormatUtils.formatMediumDate(item.dateTaken)
+    val parts = buildList {
+        add(dateStr)
+        if (item.width > 0 && item.height > 0) {
+            add("${item.width}×${item.height}")
+        }
+        if (item.size > 0L) {
+            add(FormatUtils.formatBytes(item.size))
+        }
+    }
+    val raw = parts.joinToString(" · ")
+    val soraStyle = SpanStyle(
+        fontFamily = SoraFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontFeatureSettings = "tnum"
+    )
+    return buildAnnotatedString {
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            if (c.isDigit() || c == '×') {
+                val start = i
+                while (i < raw.length && (raw[i].isDigit() || raw[i] == '.' || raw[i] == '×')) {
+                    i++
+                }
+                pushStyle(soraStyle)
+                append(raw.substring(start, i))
+                pop()
+            } else {
+                append(c)
+                i++
             }
         }
     }

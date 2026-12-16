@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +52,37 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 object FormatUtils {
+    private val dayMonthFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM", Locale.getDefault())
+    }
+    private val yearFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy", Locale.getDefault())
+    }
+    private val fullDateFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("MMM dd, yyyy · HH:mm", Locale.getDefault())
+    }
+    private val mediumDateFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+    }
+    private val shortDateCommaFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM, yyyy", Locale.getDefault())
+    }
+    private val monthDayFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("MMM dd", Locale.getDefault())
+    }
+    private val timelineDayFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    }
+    private val fastScrollDateFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM yy", Locale.getDefault())
+    }
+    private val weekdayFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("EEEE", Locale.getDefault())
+    }
+    private val monthYearFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    }
+
     fun formatBytes(bytes: Long): String {
         if (bytes < 1024L) return "$bytes B"
         val kb = bytes / 1024.0
@@ -76,13 +109,25 @@ object FormatUtils {
     fun formatCount(count: Int): String = String.format(Locale.US, "%,d", count)
 
     fun formatDateDayMonth(ms: Long): Pair<String, String> {
-        val dm = SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(ms))
-        val yr = SimpleDateFormat("yyyy", Locale.getDefault()).format(Date(ms))
-        return dm to yr
+        val d = Date(ms)
+        return dayMonthFmt.get()!!.format(d) to yearFmt.get()!!.format(d)
     }
 
-    fun formatFullDate(ms: Long): String =
-        SimpleDateFormat("MMM dd, yyyy · HH:mm", Locale.getDefault()).format(Date(ms))
+    fun formatFullDate(ms: Long): String = fullDateFmt.get()!!.format(Date(ms))
+
+    fun formatMediumDate(ms: Long): String = mediumDateFmt.get()!!.format(Date(ms))
+
+    fun formatShortDateComma(ms: Long): String = shortDateCommaFmt.get()!!.format(Date(ms))
+
+    fun formatMonthDay(ms: Long): String = monthDayFmt.get()!!.format(Date(ms))
+
+    fun formatTimelineDay(ms: Long): String = timelineDayFmt.get()!!.format(Date(ms))
+
+    fun formatFastScrollDate(ms: Long): String = fastScrollDateFmt.get()!!.format(Date(ms))
+
+    fun formatWeekday(ms: Long = System.currentTimeMillis()): String = weekdayFmt.get()!!.format(Date(ms))
+
+    fun formatMonthYear(ms: Long): String = monthYearFmt.get()!!.format(Date(ms))
 
     fun trashDaysRemaining(trashedAtMs: Long?, nowMs: Long = System.currentTimeMillis()): Int {
         if (trashedAtMs == null) return 30
@@ -110,18 +155,35 @@ fun MediaThumbnailBox(
     }
     val shape = RoundedCornerShape(cornerRadius)
 
+    val tileScale by animateFloatAsState(
+        targetValue = if (isSelected) 0.94f else 1f,
+        animationSpec = tween(durationMillis = if (theme.reduceMotion) 0 else 120, easing = FastOutSlowInEasing),
+        label = "tile_scale_select"
+    )
+
     BoxWithConstraints(
         modifier = modifier
+            .semantics {
+                if (selectionMode) {
+                    stateDescription = if (isSelected) "Selected" else "Not selected"
+                }
+            }
+            .graphicsLayer {
+                scaleX = tileScale
+                scaleY = tileScale
+            }
             .clip(shape)
             .background(theme.surfaceRaised, shape)
     ) {
-        val widthPx = with(density) { (maxWidth.toPx() * 1.25f).toInt().coerceAtLeast(384) }
-        val targetTierPx = storage.pickTierPx(widthPx)
+        val wPx = if (constraints.hasBoundedWidth) constraints.maxWidth else with(density) { 160.dp.roundToPx() }
+        val hPx = if (constraints.hasBoundedHeight) constraints.maxHeight else wPx
+        val requiredPx = maxOf(wPx, hPx).coerceAtLeast(160)
+        val targetTierPx = storage.pickTierPx(requiredPx)
         val targetPainter = rememberAsyncImagePainter(
             model = VaultThumbKey(item = item, targetTierPx = targetTierPx, version = thumbVersion)
         )
         // If stepping up to a larger tier, immediately render already-cached smaller tier (160px) while sharp tier loads
-        val lowerFallbackTier = if (targetTierPx > 160 && storage.existingTierThumbFile(item.uuid, targetTierPx) == null) 160 else null
+        val lowerFallbackTier = if (targetTierPx > 160 && !storage.hasExistingTierThumb(item, targetTierPx)) 160 else null
         val fallbackPainter = lowerFallbackTier?.let {
             rememberAsyncImagePainter(
                 model = VaultThumbKey(item = item, targetTierPx = it, version = thumbVersion)
@@ -167,51 +229,30 @@ fun MediaThumbnailBox(
             )
         }
 
-        // Top-left format / lock indicator (shifted to TopEnd while selecting so top-left check stays clear)
+        // Top-left format indicator (shifted to TopEnd while selecting so top-left check stays clear)
         if (showBadges) {
-            Row(
-                modifier = Modifier
-                    .align(if (selectionMode) Alignment.TopEnd else Alignment.TopStart)
-                    .padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val extLower = item.extension.lowercase()
-                val formatBadge = when {
-                    extLower == "gif" -> "GIF"
-                    extLower in VaultStorageManager.RAW_EXTENSIONS -> "RAW"
-                    extLower == "heic" || extLower == "heif" -> "HEIC"
-                    else -> null
-                }
-                if (formatBadge != null) {
-                    GlassSurface(
-                        shape = CircleShape,
-                        overPhoto = true
-                    ) {
-                        Text(
-                            text = formatBadge,
-                            color = Color.White,
-                            style = UmbraTextStyles.Caption,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-                if (item.locked) {
-                    GlassSurface(
-                        shape = CircleShape,
-                        overPhoto = true,
-                        modifier = Modifier.size(22.dp)
-                    ) {
-                        PhIcon(
-                            resId = UmbraIcons.LockKey,
-                            contentDescription = "Locked",
-                            tint = Color.White,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(12.dp)
-                        )
-                    }
+            val extLower = item.extension.lowercase()
+            val formatBadge = when {
+                extLower == "gif" -> "GIF"
+                extLower in VaultStorageManager.RAW_EXTENSIONS -> "RAW"
+                extLower == "heic" || extLower == "heif" -> "HEIC"
+                else -> null
+            }
+            if (formatBadge != null) {
+                GlassSurface(
+                    shape = CircleShape,
+                    overPhoto = true,
+                    modifier = Modifier
+                        .align(if (selectionMode) Alignment.TopEnd else Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = formatBadge,
+                        color = Color.White,
+                        style = UmbraTextStyles.Caption,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
                 }
             }
         }
@@ -257,10 +298,13 @@ fun MediaThumbnailBox(
                 )
             }
         } else if (showBadges && item.type == MediaType.VIDEO) {
-            // Video duration pill bottom-left (Sora tabular figures)
+            // Video duration pill bottom-left: 12dp rounded, surface @ 80% opacity, tiny play + Sora tabular
             GlassSurface(
-                shape = CircleShape,
-                overPhoto = true,
+                shape = RoundedCornerShape(12.dp),
+                tintOverride = theme.surface.copy(alpha = 0.80f),
+                borderColorOverride = theme.hairline,
+                overPhoto = false,
+                showTopHighlight = false,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
@@ -272,13 +316,13 @@ fun MediaThumbnailBox(
                     PhIcon(
                         resId = UmbraIcons.Play,
                         contentDescription = "Video",
-                        tint = Color.White,
-                        modifier = Modifier.size(11.dp)
+                        tint = theme.textPrimary,
+                        modifier = Modifier.size(10.dp)
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = FormatUtils.formatDuration(item.duration),
-                        color = Color.White,
+                        color = theme.textPrimary,
                         style = UmbraTextStyles.NumeralsBadge
                     )
                 }

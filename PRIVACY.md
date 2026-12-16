@@ -23,16 +23,17 @@ UMBRA is engineered to operate strictly offline:
 
 | Permission | Purpose |
 | :--- | :--- |
-| **Camera** *(optional, runtime)* | Used solely if you choose to take a photo or video directly into the private vault. |
-| **Notifications** *(optional, runtime)* | Used solely on-device to display background progress during large media imports. |
+| **Zero Network / Storage / Camera Permissions** | `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_VISUAL_USER_SELECTED`, and `ACCESS_MEDIA_LOCATION` are explicitly stripped via `tools:node="remove"` and verified at build time. Media import uses Android Photo Picker / SAF, and optional camera capture launches the device camera app via `FileProvider`. |
+| **Notifications** *(optional, runtime)* | Used solely on-device to display background progress during large media imports (without exposing filenames on the lock screen). |
 | **Vibration** | Used solely for local tactile feedback on the scrambled PIN keypad and controls. |
 
 No data accessed through these permissions ever leaves your device.
 
 ## 4. On-Device Storage & Security
 
-- All imported photos, videos, GIFs, thumbnails, and metadata stay in private app-scoped storage (`filesDir/vault/`).
-- When file encryption is enabled, media files are encrypted locally using **AES-256-GCM** with keys managed by the **Android Keystore**, and PIN verification uses salted **PBKDF2** hashes.
+- All imported photos, videos, GIFs, thumbnails, and metadata stay in private app-scoped storage (`noBackupFilesDir` / `filesDir/vault/`).
+- **Shield Storage (Default ON)** uses opaque 32-hex filenames inside two-level sharded no-backup folders and streams a 64 KB header scramble on read/write.
+- When **Encrypt files (AES-256-GCM)** is enabled, media files are encrypted locally using **AES-256-GCM** with keys managed by the **Android Keystore**, and PIN verification uses salted **PBKDF2** hashes.
 - Uninstalling UMBRA permanently deletes all private vault contents on the device unless you have manually exported files or created a local `.umbra` backup beforehand.
 
 ## 5. Third-Party Services

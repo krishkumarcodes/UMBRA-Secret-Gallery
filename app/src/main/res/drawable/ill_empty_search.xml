@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Subtle background cards -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.08"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.28"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,26 L68,26 C72.4,26 76,29.6 76,34 L76,78 C76,82.4 72.4,86 68,86 L24,86 C19.6,86 16,82.4 16,78 L16,34 C16,29.6 19.6,26 24,26 Z" />
+    <!-- Magnifier lens -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.16"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.88"
+        android:strokeWidth="2.25"
+        android:pathData="M62,56 m-24,0 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+    <!-- Inner lens gleam -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.48"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:pathData="M48,47 C50.5,43.5 54.5,41 59,40.5" />
+    <!-- Magnifier handle -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.90"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M80,74 L97,91" />
+</vector>
