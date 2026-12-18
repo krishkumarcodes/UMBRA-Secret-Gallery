@@ -17,9 +17,6 @@ local.properties
 .env
 debug.keystore
 debug.keystore.base64
-metadata.json
-/public/
 /.build-outputs/
-/.aistudio/
 *.jks
 *.keystore
