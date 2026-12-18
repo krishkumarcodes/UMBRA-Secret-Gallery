@@ -830,6 +830,11 @@ class UmbraRobolectricTest {
         assertEquals(VaultSortComparators.sort(inserted, VaultSortKey.TYPE).map { it.id }, loadAll(dao.pagingAllActiveType()))
     }
 
+    @Test
+    fun appResources_appNameIsUmbra() {
+        assertEquals("UMBRA", context.getString(R.string.app_name))
+    }
+
     private fun assertArrayEquals(expected: ByteArray, actual: ByteArray) {
         assertTrue("Expected array length ${expected.size}, got ${actual.size}", expected.contentEquals(actual))
     }

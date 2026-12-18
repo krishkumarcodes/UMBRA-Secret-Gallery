@@ -2,13 +2,21 @@
 
 <br />
 
-<img src="docs/assets/umbra-icon.png" width="116" height="116" alt="UMBRA App Icon" />
+<img src="docs/assets/umbra-icon.png" width="118" height="118" alt="UMBRA App Icon" />
 
-# UMBRA
+<br /><br />
 
-### **Secret Offline App & Media Gallery** · *Keep it in the dark.*
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/umbra-wordmark-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/umbra-wordmark-light.svg" />
+  <img src="docs/assets/umbra-wordmark-dark.svg" height="76" alt="UMBRA" />
+</picture>
 
-*An uncompromisingly private, zero-network photo & video vault for Android—crafted by **Showden** with Kotlin, Jetpack Compose, Obsidian & Porcelain Material 3 aesthetics, and hardware-backed encryption.*
+<h3>Secret Gallery &amp; Media Vault &nbsp;·&nbsp; <code>(100% Offline Privacy Edition)</code></h3>
+
+*Keep it in the dark. An uncompromisingly private, zero-network photo &amp; video vault for Android—crafted by **Showden** with Kotlin, Jetpack Compose, Obsidian &amp; Porcelain Material 3 design, and hardware-backed encryption.*
+
+<br />
 
 <p>
   <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/latest"><img src="https://img.shields.io/badge/Stable%20%26%20Latest%20Release-v0.9.0%20(build13)-34C759?style=for-the-badge&labelColor=09090B" alt="Stable and Latest Release v0.9.0" /></a>
@@ -28,19 +36,27 @@
 
 <p>
   <a href="#obsidian--porcelain-showcase">Showcase</a> ·
+  <a href="#download-latest-stable-release">Download</a> ·
   <a href="#uncommon-features-that-set-umbra-apart">Standout Features</a> ·
   <a href="#why-umbra">Why UMBRA</a> ·
-  <a href="#visual-identity--themes">Themes</a> ·
   <a href="#app-preview">Screenshots</a> ·
   <a href="#security-architecture">Architecture</a> ·
-  <a href="#download--releases">Download</a> ·
+  <a href="#archived-releases--all-apks">Archive</a> ·
   <a href="#changelog">Changelog</a> ·
   <a href="#bugs-feature-requests--contact">Contact</a>
 </p>
 
 </div>
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## Obsidian & Porcelain Showcase
 
@@ -54,11 +70,60 @@
 
 | Scrambled PIN Dial | Darkroom Hairline Grid | Offline Shield Vault |
 | :---: | :---: | :---: |
-| Randomized 0–9 keys on every unlock with zero-lag crimson touch feedback & geometric backdrop. | Edge-to-edge thumbnails with floating frosted navigation and instant Hold-to-Peek / Drag-select. | 100% offline sharded storage with header scrambling, Android Keystore AES-256-GCM & Secure Delete. |
+| Randomized `0–9` keys on every unlock with zero-lag crimson touch feedback &amp; geometric backdrop. | Edge-to-edge thumbnails with floating frosted navigation and instant Hold-to-Peek / Drag-select. | 100% offline sharded storage with header scrambling, Android Keystore AES-256-GCM &amp; Secure Delete. |
 
 </div>
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
+
+## Download Latest Stable Release
+
+<div align="center">
+
+<table>
+  <tr>
+    <td align="center" width="780">
+      <br />
+      <img src="docs/assets/umbra-icon.png" width="60" height="60" alt="UMBRA" />
+      <h3>UMBRA v0.9.0 (build13) — Stable &amp; Latest Release</h3>
+      <p>Zero permissions · Shield Storage · Frozen-Snapshot Viewer · Swipe-Up Overview · 3.5 MB R8 APK</p>
+      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.9.0/UMBRA-v0.9.0-build13.apk">
+        <img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20STABLE%20APK%20%E2%80%94%20UMBRA%20v0.9.0%20(build13)-34C759?style=for-the-badge&logo=android&logoColor=white&labelColor=09090B" height="54" alt="Download Latest Stable APK — UMBRA v0.9.0" />
+      </a>
+      <br /><br />
+      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.9.0">
+        <img src="https://img.shields.io/badge/Release%20Notes%20(v0.9.0)-F4F4F6?style=for-the-badge&logo=github&logoColor=111114&labelColor=18181C" alt="Release Notes v0.9.0" />
+      </a>
+      &nbsp;
+      <a href="#archived-releases--all-apks">
+        <img src="https://img.shields.io/badge/Archived%20Builds%20(v0.5.0--v0.8.0)-8E8E93?style=for-the-badge&logo=github&logoColor=white&labelColor=18181C" alt="Archived Builds" />
+      </a>
+      <br /><br />
+    </td>
+  </tr>
+</table>
+
+<sub>Every new release replaces this top Stable spotlight while older builds move cleanly into the Archived list below. Signed with the same developer certificate for seamless in-place updates.</sub>
+
+</div>
+
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## Uncommon Features That Set UMBRA Apart
 
@@ -102,40 +167,64 @@ Most vault apps simply hide files behind a basic PIN pad. **UMBRA** pairs hard p
 
 <br />
 
-- **Bento Home Dashboard:** Live storage breakdown bar, media & album counters, one-tap screenshot-guard tile, and recent imports strip.
+- **Bento Home Dashboard:** Live storage breakdown bar, media &amp; album counters, one-tap screenshot-guard tile, and recent imports strip.
 - **Flexible Gallery Views & Deterministic Sorting:** Switch seamlessly between **Grid**, **Masonry**, and **Timeline** (sticky date headers + fast date scrubber), sorted deterministically by *Newest*, *Oldest*, *Name*, *Size*, *Recently imported*, or *Type*.
-- **Albums & Smart Collections:** Custom cover art, collage views, and automatic smart collections for *Favorites*, *Videos*, *GIFs*, *Untagged*, *Recently Imported*, and *Clean-Up* (duplicate & blurry detector).
+- **Albums & Smart Collections:** Custom cover art, collage views, and automatic smart collections for *Favorites*, *Videos*, *GIFs*, *Untagged*, *Recently Imported*, and *Clean-Up* (duplicate &amp; blurry detector).
 - **Accent-Insensitive AND/OR Search & Filters:** Live indexed full-text search across titles, albums, tags, notes, and MIME types with multi-select OR-within / AND-across chips, date range picker, duration filter, and file-size filter.
 - **Shared Media3 Hardware Video Engine:** Reused single player with instant frame poster, `±10s` double-tap skips, brightness/volume vertical edge swipes, playback speed, loop, mute, audio track switching, sidecar subtitles, and Android 12+ Picture-in-Picture.
-- **Darkroom Photo Editor:** Edge-to-edge full-screen editor with rule-of-thirds aspect **Crop**, **Adjust** sliders (double-tap reset), **Filters** with live previews & intensity slider, **Rotate**, **Hold-to-Compare**, and lossless PNG / high-quality JPEG export.
+- **Darkroom Photo Editor:** Edge-to-edge full-screen editor with rule-of-thirds aspect **Crop**, **Adjust** sliders (double-tap reset), **Filters** with live previews &amp; intensity slider, **Rotate**, **Hold-to-Compare**, and lossless PNG / high-quality JPEG export.
 - **Portable Encrypted `.umbra` Backups & 30-Day Trash:** Export/restore SHA-256-verified `.umbra` v2 vault archives, or recover deleted items within 30 days via non-destructive offline Trash with instant Undo.
 
 </details>
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## Why UMBRA
 
 | Capability | Typical Vault Apps | UMBRA |
 | :--- | :--- | :--- |
-| **Network Access** | Requests `INTERNET` for ads & telemetry | **Zero network permissions** (`INTERNET` & `ACCESS_NETWORK_STATE` stripped) |
-| **Storage & Media Access** | Requests broad storage / gallery scan | **Zero storage, media, or camera permissions** (Photo Picker, SAF & system camera) |
+| **Network Access** | Requests `INTERNET` for ads &amp; telemetry | **Zero network permissions** (`INTERNET` &amp; `ACCESS_NETWORK_STATE` stripped) |
+| **Storage & Media Access** | Requests broad storage / gallery scan | **Zero storage, media, or camera permissions** (Photo Picker, SAF &amp; system camera) |
 | **Cloud Auto-Backup** | Often silently backed up to cloud | **Strictly disabled** inside private non-backed-up storage |
-| **Keypad Privacy** | Fixed layout vulnerable to smudges | **Randomized 0–9 dial pad** on every single unlock |
+| **Keypad Privacy** | Fixed layout vulnerable to smudges | **Randomized `0–9` dial pad** on every single unlock |
 | **File Obfuscation** | Plain `.nomedia` hidden folder | **Shield Storage (header scrambling + sharded blobs) + AES-256-GCM** |
-| **Licensing & Transparency** | Closed source with paywalls | **100% Free, Auditable & Open Source (MIT)** |
+| **Licensing & Transparency** | Closed source with paywalls | **100% Free, Auditable &amp; Open Source (MIT)** |
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## Visual Identity & Themes
 
 | Theme / Surface | Aesthetic | Typography & Accents |
 | :--- | :--- | :--- |
 | **Obsidian Dark** *(Default)* | Matte deep slate (`#09090B`) with frosted 1px specular borders and optional custom in-vault wallpaper | **Instrument Serif** editorial display titles · **Inter Tight** UI copy · **Sora** tabular numerals |
-| **AMOLED Pure Black** | True `#000000` power-saving pitch-black surfaces with hairline contrast | Crisp **Porcelain White** (`#F4F4F6`), **Emerald** (`#34C759`) offline indicators & **Crimson** (`#FF3B30`) alerts |
-| **Porcelain Light** | Clean warm paper-light (`#F6F6F8`) daylight palette with soft tinted glass capsules | Full contrast-calibrated light tokens across search chips, date pickers, sheets & dialogs |
+| **AMOLED Pure Black** | True `#000000` power-saving pitch-black surfaces with hairline contrast | Crisp **Porcelain White** (`#F4F4F6`), **Emerald** (`#34C759`) offline indicators &amp; **Crimson** (`#FF3B30`) alerts |
+| **Porcelain Light** | Clean warm paper-light (`#F6F6F8`) daylight palette with soft tinted glass capsules | Full contrast-calibrated light tokens across search chips, date pickers, sheets &amp; dialogs |
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## App Preview
 
@@ -182,7 +271,15 @@ Most vault apps simply hide files behind a basic PIN pad. **UMBRA** pairs hard p
 
 </div>
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## Security Architecture
 
@@ -211,49 +308,30 @@ flowchart LR
 
 > **Zero Network & Zero Storage Boundary:** `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, `READ_MEDIA_*`, and external storage permissions are explicitly removed and guarded at build time—see [`PRIVACY.md`](PRIVACY.md).
 
----
-
-## Download & Releases
-
 <div align="center">
-
-<table>
-  <tr>
-    <td align="center" width="760">
-      <br />
-      <img src="docs/assets/umbra-icon.png" width="58" height="58" alt="UMBRA" />
-      <h3>UMBRA v0.9.0 (build13) — Stable &amp; Latest Release</h3>
-      <p>Zero permissions · Shield Storage · Frozen-Snapshot Viewer · Swipe-Up Overview · 3.5 MB R8 APK</p>
-      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.9.0/UMBRA-v0.9.0-build13.apk">
-        <img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20LATEST%20APK%20%E2%80%94%20UMBRA%20v0.9.0%20(Stable)-34C759?style=for-the-badge&logo=android&logoColor=white&labelColor=09090B" height="48" alt="Download Latest APK — UMBRA v0.9.0 (Stable)" />
-      </a>
-      <br /><br />
-      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.9.0">
-        <img src="https://img.shields.io/badge/View%20Release%20Notes%20(v0.9.0)-F4F4F6?style=for-the-badge&logo=github&logoColor=111114&labelColor=18181C" alt="View v0.9.0 Release Notes" />
-      </a>
-      &nbsp;
-      <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases">
-        <img src="https://img.shields.io/badge/Browse%20Archived%20Releases-v0.5.0%20--%20v0.8.0-8E8E93?style=for-the-badge&logo=github&logoColor=white&labelColor=18181C" alt="Archived Releases" />
-      </a>
-      <br /><br />
-    </td>
-  </tr>
-</table>
-
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
 </div>
 
-Every build from `v0.5.0` onward shares the exact same signing certificate so updating directly over an earlier build preserves your vault without uninstalling. Early unminified builds (`v0.1.0`–`v0.4.0`) were retired and removed due to their legacy UI architecture and large APK footprint.
+## Archived Releases & All APKs
 
-| Version | Release Status | Build | Summary | Download |
-| :--- | :--- | :--- | :--- | :--- |
-| **[`v0.9.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.9.0)** | **Stable &amp; Latest Release** | `build13` | Frozen viewer ID snapshot & tie-breakers (zero shuffling); 1:1 swipe-up Half/Full Overview panel; unified bottom tab controller; Hold-to-Peek (`280ms`) + Drag-select (`>14dp`); zero storage/media/camera/internet permissions + build-time guard; indexed AND/OR Search & UI polish | [**Download APK**](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.9.0/UMBRA-v0.9.0-build13.apk) |
-| **[`v0.8.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.8.0)** | Archived | `build12` | Shield Storage (default ON) with 32-hex sharded blobs & `SplitMix64` header scrambling; atomic resumable migrator + Secure delete; tapjacking & API 33+ recents concealment; Storage protection meter, collapsing titles, stacked album covers & custom empty illustrations | [Archived APK](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.8.0/UMBRA-v0.8.0-build12.apk) |
-| **[`v0.7.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.7.0)** | Archived | `build11` | Zero-lag draw-phase PIN dial & off-thread PBKDF2 unlock; dedicated geometric Lock Screen pattern (custom wallpaper inside unlocked app only); streamlined vault locking; R8 full mode, Baseline Profile & `.umbra` v2 SHA-256 backups | [Archived APK](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.7.0/UMBRA-v0.7.0-build11.apk) |
-| **[`v0.6.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.6.0)** | Archived | `build10` | Unified Hold-to-Peek + Hold-and-Drag multi-select & circular dock across all grids; original-resolution screen-fit + tiled `BitmapRegionDecoder` decoding (`92%` WebP tiers); redesigned edge-to-edge darkroom Photo Editor | [Archived APK](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.6.0/UMBRA-v0.6.0-build10.apk) |
-| **[`v0.5.3`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.3)** | Archived | `build9` | Hold-and-drag multi-select coexisting with grid peek; `ARGB_8888` original viewer rendering; unclipped sliders & tabbed darkroom editor | [Archived APK](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.3/UMBRA-v0.5.3-build9.apk) |
-| **[`v0.5.2`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.2)** | Archived | `build8` | Photo Editor crop & EXIF orientation fixes, real ExoPlayer audio track selection, API 26 compatibility, Android 12+ PiP & zero lint warnings | [Archived APK](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.2/UMBRA-v0.5.2-build8.apk) |
-| **[`v0.5.1`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.1)** | Archived | `build7` | Circular 64dp viewer action dock & R8 size reduction down to ~3.3 MB | [Archived APK](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.1/UMBRA-v0.5.1-build7.apk) |
-| **[`v0.5.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.0)** | Archived | `build6` | Full-collection `HorizontalPager` viewer, centroid pinch-zoom, shared Media3 video engine & Compare mode | [Archived APK](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.0/UMBRA-v0.5.0-build6.apk) |
+Early prototype builds (`v0.1.0`–`v0.4.0`) were retired and removed due to their legacy UI architecture and unminified APK footprint. All builds from `v0.5.0` onward share the same signing certificate for clean in-place upgrades.
+
+| Version | Status | Build | Highlights | Download |
+| :--- | :--- | :--- | :--- | :---: |
+| **[`v0.9.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.9.0)** | **Stable &amp; Latest** | `build13` | Frozen viewer ID snapshot &amp; tie-breakers; 1:1 swipe-up Overview panel; unified tab controller; Hold-to-Peek (`280ms`) + Drag-select (`>14dp`); zero broad permissions + build-time guard; AND/OR Search &amp; UI contrast pass | [![Download v0.9.0](https://img.shields.io/badge/Download_Stable-v0.9.0-34C759?style=for-the-badge&logo=android&logoColor=white&labelColor=09090B)](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.9.0/UMBRA-v0.9.0-build13.apk) |
+| **[`v0.8.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.8.0)** | `Archived` | `build12` | Shield Storage (default ON) with 32-hex sharded blobs &amp; `SplitMix64` header scrambling; atomic resumable migrator + Secure delete; tapjacking &amp; API 33+ recents concealment; Storage protection meter &amp; custom empty illustrations | [![Download v0.8.0](https://img.shields.io/badge/Download_APK-v0.8.0-2A2A32?style=flat-square&logo=android&logoColor=3DDC84&labelColor=111114)](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.8.0/UMBRA-v0.8.0-build12.apk) |
+| **[`v0.7.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.7.0)** | `Archived` | `build11` | Zero-lag draw-phase PIN dial &amp; off-thread PBKDF2 unlock; dedicated geometric Lock Screen pattern (custom wallpaper inside unlocked app only); streamlined vault locking; R8 full mode &amp; `.umbra` v2 SHA-256 backups | [![Download v0.7.0](https://img.shields.io/badge/Download_APK-v0.7.0-2A2A32?style=flat-square&logo=android&logoColor=3DDC84&labelColor=111114)](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.7.0/UMBRA-v0.7.0-build11.apk) |
+| **[`v0.6.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.6.0)** | `Archived` | `build10` | Unified Hold-to-Peek + Hold-and-Drag multi-select &amp; circular dock; original-resolution screen-fit + tiled `BitmapRegionDecoder` decoding (`92%` WebP tiers); redesigned edge-to-edge darkroom Photo Editor | [![Download v0.6.0](https://img.shields.io/badge/Download_APK-v0.6.0-2A2A32?style=flat-square&logo=android&logoColor=3DDC84&labelColor=111114)](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.6.0/UMBRA-v0.6.0-build10.apk) |
+| **[`v0.5.3`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.3)** | `Archived` | `build9` | Hold-and-drag multi-select coexisting with grid peek; `ARGB_8888` original viewer rendering; unclipped sliders &amp; tabbed darkroom editor | [![Download v0.5.3](https://img.shields.io/badge/Download_APK-v0.5.3-2A2A32?style=flat-square&logo=android&logoColor=3DDC84&labelColor=111114)](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.3/UMBRA-v0.5.3-build9.apk) |
+| **[`v0.5.2`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.2)** | `Archived` | `build8` | Photo Editor crop &amp; EXIF orientation fixes, real ExoPlayer audio track selection, API 26 compatibility, Android 12+ PiP &amp; zero lint warnings | [![Download v0.5.2](https://img.shields.io/badge/Download_APK-v0.5.2-2A2A32?style=flat-square&logo=android&logoColor=3DDC84&labelColor=111114)](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.2/UMBRA-v0.5.2-build8.apk) |
+| **[`v0.5.1`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.1)** | `Archived` | `build7` | Circular 64dp viewer action dock &amp; R8 size reduction down to ~3.3 MB | [![Download v0.5.1](https://img.shields.io/badge/Download_APK-v0.5.1-2A2A32?style=flat-square&logo=android&logoColor=3DDC84&labelColor=111114)](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.1/UMBRA-v0.5.1-build7.apk) |
+| **[`v0.5.0`](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/tag/v0.5.0)** | `Archived` | `build6` | Full-collection `HorizontalPager` viewer, centroid pinch-zoom, shared Media3 video engine &amp; Compare mode | [![Download v0.5.0](https://img.shields.io/badge/Download_APK-v0.5.0-2A2A32?style=flat-square&logo=android&logoColor=3DDC84&labelColor=111114)](https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/releases/download/v0.5.0/UMBRA-v0.5.0-build6.apk) |
 
 <details>
 <summary><strong>Verify APK permissions &amp; signing certificate</strong></summary>
@@ -269,7 +347,15 @@ apksigner verify --print-certs UMBRA-v0.9.0-build13.apk
 
 </details>
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## Changelog
 
@@ -279,34 +365,50 @@ apksigner verify --print-certs UMBRA-v0.9.0-build13.apk
 - **Unified Bottom Tab Navigation:** Tapping any bottom tab (`Home`, `Gallery`, `Albums`, `Vault`) clears active overlays/selection, pops nested routes, and lands cleanly on the tab root (`120ms` crossfade, double-tap scroll to top).
 - **Cohesive Grid Gestures (No Toggle):** Unified `280ms` Hold-to-Peek + `>14dp` Hold-and-Drag range multi-select with back-edge and fast-scroller guards.
 - **Zero Storage, Media, Camera, or Internet Permissions:** Stripped all broad permissions and enforced build-time manifest verification; imports run through Android Photo Picker, SAF, and system camera intents.
-- **Real Search & Light/Dark Polish:** Accent-insensitive AND/OR tokenized Search & Filters plus Porcelain Light, Obsidian Dark, and AMOLED Pure Black contrast refinements.
+- **Real Search & Light/Dark Polish:** Accent-insensitive AND/OR tokenized Search &amp; Filters plus Porcelain Light, Obsidian Dark, and AMOLED Pure Black contrast refinements.
 
 <details>
 <summary><strong>Earlier Archived Highlights (v0.8.0 – v0.5.0) — see CHANGELOG.md for full history</strong></summary>
 
-- **`v0.8.0 (build12)`:** Shield Storage (default ON) with 32-hex sharded blobs & `SplitMix64` header scrambling, atomic resumable migrator, Secure delete, tapjacking & API 33+ recents concealment, Storage protection meter, collapsing titles, stacked album covers & 5 custom empty illustrations.
-- **`v0.7.0 (build11)`:** Zero-lag draw-phase PIN dial & off-thread PBKDF2 hashing, dedicated geometric Lock Screen pattern (custom wallpaper inside unlocked app only), streamlined vault locking, R8 full mode, Room FTS4 + WAL & `.umbra` v2 SHA-256 backups.
-- **`v0.6.0 (build10)`:** Unified Hold-to-Peek + Hold-and-Drag multi-select, circular selection dock, original-resolution `BitmapRegionDecoder` viewer pipeline, `92%` WebP tiers & redesigned darkroom Photo Editor.
-- **`v0.5.0 – v0.5.3 (build6–build9)`:** Full-collection `HorizontalPager` viewer, centroid `ZoomableImage`, shared Media3 ExoPlayer, Side-by-Side / Reveal Compare mode, Android 12+ PiP, EXIF crop alignment fixes & R8 3.3 MB optimization.
+- **`v0.8.0 (build12)`:** Shield Storage (default ON) with 32-hex sharded blobs &amp; `SplitMix64` header scrambling, atomic resumable migrator, Secure delete, tapjacking &amp; API 33+ recents concealment, Storage protection meter, collapsing titles, stacked album covers &amp; 5 custom empty illustrations.
+- **`v0.7.0 (build11)`:** Zero-lag draw-phase PIN dial &amp; off-thread PBKDF2 hashing, dedicated geometric Lock Screen pattern (custom wallpaper inside unlocked app only), streamlined vault locking, R8 full mode, Room FTS4 + WAL &amp; `.umbra` v2 SHA-256 backups.
+- **`v0.6.0 (build10)`:** Unified Hold-to-Peek + Hold-and-Drag multi-select, circular selection dock, original-resolution `BitmapRegionDecoder` viewer pipeline, `92%` WebP tiers &amp; redesigned darkroom Photo Editor.
+- **`v0.5.0 – v0.5.3 (build6–build9)`:** Full-collection `HorizontalPager` viewer, centroid `ZoomableImage`, shared Media3 ExoPlayer, Side-by-Side / Reveal Compare mode, Android 12+ PiP, EXIF crop alignment fixes &amp; R8 3.3 MB optimization.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the complete version-by-version release notes.
 
 </details>
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## Open Source & FOSS Standards
 
-UMBRA is engineered to be transparent, auditable, and ready for open-source distribution:
+UMBRA is built from the ground up to be transparent, auditable, and ready for open-source distribution:
 
 - **MIT Licensed:** Free to inspect, fork, audit, and contribute under [`LICENSE`](LICENSE).
 - **100% FOSS Dependencies:** Zero proprietary SDKs, zero ad networks, zero analytics, and zero cloud endpoints.
-- **Reproducible Release Hygiene:** Play dependency metadata blocks are omitted from release APKs (`includeInApk = false`), and complete store descriptions, screenshots, and release changelogs are bundled for open-source catalog builds.
+- **Reproducible Release Hygiene:** Proprietary dependency metadata blocks are omitted from release APKs (`includeInApk = false`), and store descriptions, screenshots, and release changelogs are bundled for open-source catalog builds.
 - **Zero Anti-Features:** No tracking, no network access, no closed-source blobs.
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
-## Tech Stack
+## Tech Stack & Building from Source
 
 | Layer | Technologies |
 | :--- | :--- |
@@ -316,14 +418,8 @@ UMBRA is engineered to be transparent, auditable, and ready for open-source dist
 | **Security & Background** | Android Keystore AES-256-GCM · PBKDF2 · Streaming `SplitMix64` Shield · WorkManager (offline) |
 | **Optimization** | R8 Full Mode · Resource Shrinking · Baseline Profile · SplashScreen API |
 
----
-
-## Building from Source
-
 ### Prerequisites
-- **Android Studio** Ladybug or newer (AGP `9.1.1`)
-- **JDK 11**
-- **Android SDK 36** (Min SDK `26` / Android 8.0+)
+- **Android Build Tools** (AGP `9.1.1`) · **JDK 11** · **Android SDK 36** (Min SDK `26` / Android 8.0+)
 
 ```bash
 # Clone the repository
@@ -340,7 +436,15 @@ cd UMBRA-Secret-Gallery
 ./gradlew :app:testDebugUnitTest
 ```
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## Bugs, Feature Requests & Contact
 
@@ -350,13 +454,13 @@ Want a new feature, noticed a visual glitch, or found a bug? **Contact the devel
 
 <table>
   <tr>
-    <td align="center" width="760">
+    <td align="center" width="780">
       <br />
       <strong>Have an idea or spotted a bug?</strong><br />
       <sub>Reach out directly via email for fast feedback, feature ideas, security disclosures, or bug reports—or open a tracked issue on GitHub.</sub>
       <br /><br />
       <a href="mailto:krishkumarcodes@gmail.com?subject=UMBRA%20%E2%80%94%20Feature%20Request%20%2F%20Bug%20Report">
-        <img src="https://img.shields.io/badge/%E2%9C%89%20%20Email%20Developer%20(krishkumarcodes%40gmail.com)-FF3B30?style=for-the-badge&logo=gmail&logoColor=white&labelColor=09090B" height="42" alt="Email Developer" />
+        <img src="https://img.shields.io/badge/%E2%9C%89%20%20Email%20Developer%20(krishkumarcodes%40gmail.com)-FF3B30?style=for-the-badge&logo=gmail&logoColor=white&labelColor=09090B" height="44" alt="Email Developer" />
       </a>
       <br /><br />
       <a href="https://github.com/krishkumarcodes/UMBRA-Secret-Gallery/issues/new?labels=bug&title=%5BBug%5D%3A+">
@@ -376,7 +480,15 @@ Want a new feature, noticed a visual glitch, or found a bug? **Contact the devel
 - **Pull Requests:** Contributions, UI refinements, and security audits are always welcome. Please keep all changes **strictly 100% offline** with zero network, storage, or camera permissions.
 - **Private Security Disclosures:** If you uncover a cryptographic or privacy issue, please email **[krishkumarcodes@gmail.com](mailto:krishkumarcodes@gmail.com)** directly before posting publicly so a fix can be shipped responsibly.
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## Creator
 
@@ -405,7 +517,15 @@ If **UMBRA** keeps your private media safe, consider giving the repository a **S
 
 </div>
 
----
+<div align="center">
+<br />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
+  <img src="docs/assets/divider-dark.svg" width="240" alt="" />
+</picture>
+<br />
+</div>
 
 ## License & Privacy
 
